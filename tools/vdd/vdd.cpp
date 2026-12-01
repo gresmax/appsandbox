@@ -195,7 +195,7 @@ static UINT VddReadModes(const IDDCX_MONITOR_DESCRIPTION* description, Resolutio
             UINT64 clock = 1 + ext[offset] + ((UINT)ext[offset + 1] << 8) + ((UINT)ext[offset + 2] << 16);
             UINT64 pixels = (UINT64)(width + 160) * (height + 30);
             UINT refresh = (UINT)((clock * 10000 + pixels / 2) / pixels);
-            if (refresh < DISPLAY_MIN_REFRESH || refresh > DISPLAY_MAX_REFRESH) return 0;
+            if (refresh < DISPLAY_MIN_REFRESH || refresh > max(DISPLAY_MAX_REFRESH, VDD_MAX_FIXED_REFRESH)) return 0;
             modes[count++] = { width, height, refresh };
         }
     }
@@ -230,11 +230,9 @@ static UINT VddTargetResolutions(IDDCX_MONITOR monitor, ResolutionEntry* modes)
 {
     MonitorContextWrapper* context = WdfObjectGet_MonitorContextWrapper(monitor);
     BOOL full = InterlockedCompareExchange(&context->pContext->fullModes, 0, 0) != 0;
-    BOOL gpu = InterlockedCompareExchange(&context->pContext->gpuModes, 0, 0) != 0;
     UINT count = 0;
     for (UINT i = 0; i < context->modeCount; ++i) {
         ResolutionEntry mode = context->modes[i];
-        if (!gpu && mode.refresh > 60) continue;
         if (full || (mode.width <= VDD_WIDTH && mode.height <= VDD_HEIGHT))
             modes[count++] = mode;
     }
@@ -1727,8 +1725,12 @@ static NTSTATUS VddCreateMonitor(VDD_DEVICE_CONTEXT* ctx,
     modes[0] = { width, height, refresh };
     if (!matchWindow) {
         for (UINT i = 0; i < g_NumResolutions; ++i) {
-            if (g_SupportedResolutions[i].width != width || g_SupportedResolutions[i].height != height)
-                modes[modeCount++] = g_SupportedResolutions[i];
+            ResolutionEntry mode = g_SupportedResolutions[i];
+            for (UINT rate : g_SupportedRefreshRates) {
+                if (mode.width == width && mode.height == height && rate == refresh) continue;
+                mode.refresh = rate;
+                modes[modeCount++] = mode;
+            }
         }
     }
     BYTE edid[VDD_EDID_BYTES];

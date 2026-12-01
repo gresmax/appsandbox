@@ -86,7 +86,7 @@ typedef struct _VDD_WIRE_CURSOR_HEADER {
 #pragma pack(pop)
 
 /* ============================================================================
- *  Supported resolutions and refresh rates (single mode for this driver)
+ *  Guest-selectable virtual monitor modes
  * ============================================================================ */
 struct ResolutionEntry {
     UINT width = 0;
@@ -115,19 +115,10 @@ static const ResolutionEntry g_SupportedResolutions[] = {
 };
 
 static const UINT g_NumResolutions = ARRAYSIZE(g_SupportedResolutions);
-static const UINT VDD_MAX_MODES = g_NumResolutions + 1;
+static constexpr UINT VDD_MAX_FIXED_REFRESH = 144;
+static const UINT g_SupportedRefreshRates[] = { 60, 50, 120, VDD_MAX_FIXED_REFRESH };
+static const UINT VDD_MAX_MODES = g_NumResolutions * ARRAYSIZE(g_SupportedRefreshRates) + 1;
 static const UINT VDD_EDID_BYTES = 128 * (2 + (VDD_MAX_MODES + 4) / 5);
-
-struct RefreshRateEntry {
-    UINT numerator;
-    UINT denominator;
-};
-
-static const RefreshRateEntry g_SupportedRefreshRates[] = {
-    { 60, 1 },
-};
-
-static const UINT g_NumRefreshRates = ARRAYSIZE(g_SupportedRefreshRates);
 
 /* ============================================================================
  *  EDID - 128-byte block
@@ -181,10 +172,10 @@ static const BYTE VDD_EDID[] = {
     0x00, 0x00, 0x00, 0xFC, 0x00,
     'A', 'p', 'p', 'S', 'a', 'n', 'd', 'b', 'o', 'x', 'V', 'D', 'D',
 
-    /* Descriptor #3: Monitor range limits */
-    0x00, 0x00, 0x00, 0xFD, 0x00,
-    0x38, 0x4C, 0x1E, 0x51, 0x11, 0x00, 0x0A,
-    0x20, 0x20, 0x20, 0x20, 0x20, 0x20,
+    /* Descriptor #3: unused; DisplayID lists the discrete timings. */
+    0x00, 0x00, 0x00, 0x10, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 
     /* Descriptor #4: Dummy (zero) */
     0x00, 0x00, 0x00, 0x10, 0x00,

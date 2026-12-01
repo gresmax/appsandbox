@@ -101,6 +101,12 @@ rebuild instructions.
 
 When creating a VM or editing a stopped VM, choose its primary network under **Network**. Under **Additional adapters**, select **Add adapter** and choose an existing Hyper-V switch for each extra NIC. For example, use NAT for the primary adapter and a private switch for a second adapter that connects to another VM. You can add up to seven switch adapters. An internal or private switch without a DHCP server may require guest IP configuration.
 
+## Virtual display refresh rate on Windows
+
+For a locally test-signed build, select **Test Mode** when creating the Windows VM so it can load the bundled virtual display driver.
+
+With the custom display driver installed in a Windows guest, open **Settings → System → Display → Advanced display**. Select the App Sandbox virtual display and choose **50 Hz**, **60 Hz**, **120 Hz**, or **144 Hz**. Turn off **Match window size** in the viewer's title-bar menu to use these fixed modes. New guests start at 60 Hz. The frame rate visible on the host also depends on the physical monitor and rendering performance.
+
 # Tips:
 The default username is `user` and the default password is `test123`
 
