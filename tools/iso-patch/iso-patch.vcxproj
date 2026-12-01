@@ -205,5 +205,9 @@
     <ClInclude Include="engine\xz\xz_stream.h" />
     <ClInclude Include="engine\xz\xz_lzma2.h" />
   </ItemGroup>
+  <Target Name="StageLinuxGuestAgentSource" AfterTargets="Build">
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\linux\agent\appsandbox-agent.c"
+          DestinationFolder="$(OutDir)resources\linux-agent" SkipUnchangedFiles="true" />
+  </Target>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

@@ -453,9 +453,12 @@ static DWORD WINAPI agent_thread_proc(LPVOID param)
         /* Send NAT IP to agent (only for NAT mode). Gateway is the chosen
            subnet's .1; prefix length is always /24 for our NAT. */
         if (vm->network_mode == NET_NAT && vm->nat_ip[0] != '\0') {
-            char ip_cmd[64];
-            sprintf_s(ip_cmd, sizeof(ip_cmd), "set_ip:%s/24:%s.1",
-                       vm->nat_ip, hcn_nat_subnet_base());
+            char ip_cmd[96];
+            if (vm->extra_switches.count)
+                sprintf_s(ip_cmd, sizeof(ip_cmd), "set_ip_mac:%S %s/24:%s.1",
+                          vm->mac_address, vm->nat_ip, hcn_nat_subnet_base());
+            else
+                sprintf_s(ip_cmd, sizeof(ip_cmd), "set_ip:%s/24:%s.1", vm->nat_ip, hcn_nat_subnet_base());
             n = send_tagged_cmd(s, conn, vm, ip_cmd, buf, sizeof(buf));
             if (n <= 0) goto disconnected;
             ui_log(L"NAT IP config for \"%s\": %S", vm->name, buf);

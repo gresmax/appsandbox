@@ -3,6 +3,7 @@
 
 #include <windows.h>
 #include "gpu_enum.h"
+#include "switch_adapters.h"
 
 /* DLL export/import */
 #ifndef ASB_API
@@ -48,6 +49,8 @@ typedef struct {
     BOOL    test_mode;               /* TRUE = disable Secure Boot (for test-signed drivers) */
     BOOL    ssh_enabled;             /* TRUE = install OpenSSH Server in guest */
     BOOL    ssh_deploy_key;          /* TRUE = deploy the AppSandbox public key (needs ssh_enabled) */
+    unsigned extra_count;
+    AsbSwitchEndpoint extra_endpoints[ASB_MAX_EXTRA_ADAPTERS];
 } VmConfig;
 
 /* Runtime state of a VM */
@@ -114,6 +117,8 @@ typedef struct {
     volatile LONG agent_version;
     volatile LONG legacy_disk_resize_supported;
     BOOL        state_save_pending;
+    AsbSwitchList extra_switches;
+    AsbSwitchEndpoint extra_endpoints[ASB_MAX_EXTRA_ADAPTERS];
 } VmInstance;
 
 /* Initialize HCS - loads computecore.dll dynamically.

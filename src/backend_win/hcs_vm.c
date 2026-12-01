@@ -982,7 +982,7 @@ BOOL hcs_build_vm_json(const VmConfig *config, const wchar_t *endpoint_guid,
     wchar_t vmgs_esc[MAX_PATH * 2];
     wchar_t vmrs_esc[MAX_PATH * 2];
     wchar_t res_section[512];
-    wchar_t net_section[512];
+    wchar_t net_section[2048];
     wchar_t secureboot_section[512];
     wchar_t nested_section[128];
     wchar_t security_section[512];
@@ -1014,11 +1014,21 @@ BOOL hcs_build_vm_json(const VmConfig *config, const wchar_t *endpoint_guid,
 
     /* Network adapter — skip for template VMs (no network during template creation) */
     net_section[0] = L'\0';
-    if (endpoint_guid && endpoint_guid[0] != L'\0' && !config->is_template) {
-        if (!config->mac_address[0]) return FALSE;
-        swprintf_s(net_section, 512,
-            L",\"NetworkAdapters\":{\"Default\":{\"EndpointId\":\"%s\",\"MacAddress\":\"%s\"}}",
-            endpoint_guid, config->mac_address);
+    if (!config->is_template && ((endpoint_guid && *endpoint_guid) || config->extra_count)) {
+        wcscpy_s(net_section, ARRAYSIZE(net_section), L",\"NetworkAdapters\":{");
+        size_t used = wcslen(net_section);
+        if (endpoint_guid && *endpoint_guid) {
+            if (!config->mac_address[0]) return FALSE;
+            used += swprintf_s(net_section + used, ARRAYSIZE(net_section) - used,
+                L"\"Default\":{\"EndpointId\":\"%s\",\"MacAddress\":\"%s\"}", endpoint_guid, config->mac_address);
+        }
+        for (unsigned i = 0; i < config->extra_count; ++i) {
+            const AsbSwitchEndpoint *ep = &config->extra_endpoints[i];
+            used += swprintf_s(net_section + used, ARRAYSIZE(net_section) - used,
+                L"%s\"Adapter%u\":{\"EndpointId\":\"%s\",\"MacAddress\":\"%s\"}",
+                i || (endpoint_guid && *endpoint_guid) ? L"," : L"", i + 1, ep->guid, ep->mac);
+        }
+        wcscat_s(net_section, ARRAYSIZE(net_section), L"}");
     }
 
     /* Secure Boot — uses ApplySecureBootTemplate + SecureBootTemplateId

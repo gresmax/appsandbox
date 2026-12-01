@@ -345,7 +345,49 @@ function onDiskSpace(msg) {
 
 /* ---- Adapters ---- */
 
+var switchChoices = [];
+function extraSwitches(prefix) {
+    return Array.from(document.querySelectorAll('#' + prefix + 'extra-adapters select'), el => el.value);
+}
+
+function drawSwitchAdapters(prefix, targets) {
+    var rows = document.getElementById(prefix + 'extra-adapters');
+    rows.replaceChildren();
+    targets.forEach(function(target, index) {
+        var row = document.createElement('div');
+        row.className = 'form-row';
+        var select = document.createElement('select');
+        select.setAttribute('aria-label', 'Additional adapter ' + (index + 1));
+        switchChoices.forEach(sw => select.add(new Option(sw.name, sw.netAdapter)));
+        if (!switchChoices.some(sw => sw.netAdapter === target))
+            select.add(new Option('Unavailable (' + target + ')', target));
+        select.value = target;
+        var remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = 'Remove';
+        remove.setAttribute('aria-label', 'Remove additional adapter ' + (index + 1));
+        remove.onclick = function() {
+            var values = extraSwitches(prefix);
+            values.splice(index, 1);
+            drawSwitchAdapters(prefix, values);
+        };
+        row.append(select, remove);
+        rows.append(row);
+    });
+    document.getElementById(prefix + 'add-adapter').disabled = targets.length >= 7 || !switchChoices.length;
+}
+
+function addSwitchAdapter(prefix) {
+    var targets = extraSwitches(prefix);
+    if (targets.length >= 7 || !switchChoices.length) return;
+    var choice = switchChoices.find(sw => !targets.includes(sw.netAdapter)) || switchChoices[0];
+    drawSwitchAdapters(prefix, targets.concat(choice.netAdapter));
+}
+
 function populateAdapters(msg) {
+    switchChoices = msg.externalSwitches || [];
+    drawSwitchAdapters('', extraSwitches(''));
+    drawSwitchAdapters('edit-', extraSwitches('edit-'));
     var sel = document.getElementById('net-adapter');
     var selected = sel.value;
     var hadOptions = sel.options.length > 0;
@@ -688,7 +730,8 @@ function updateNetworkSelector(prefix) {
 }
 
 function onNetModeChange(prefix = '') {
-    if (updateNetworkSelector(prefix)) sendCmd('getAdapters');
+    updateNetworkSelector(prefix);
+    if (!hostBridge.isMac) sendCmd('getAdapters');
 }
 onNetModeChange();
 
@@ -715,6 +758,7 @@ function gatherConfig() {
         gpuMode:     gpu.gpuMode,
         gpuId:       gpu.gpuId,
         networkMode: hostBridge.isMac ? 1 : parseInt(document.getElementById('net-mode').value),
+        extraSwitches: hostBridge.isMac ? undefined : extraSwitches(''),
         netAdapter:  hostBridge.isMac ? '' : document.getElementById('net-adapter').value,
         adminUser:   document.getElementById('admin-user').value.trim(),
         adminPass:   document.getElementById('admin-pass').value,
@@ -883,6 +927,7 @@ function openCreateModal() {
     document.getElementById('hdd-size').value = 64;
     setGpuSelection('gpu-mode', { gpuMode: 1 });
     document.getElementById('net-mode').value = '1';
+    drawSwitchAdapters('', []);
     document.getElementById('admin-user').value = 'user';
     document.getElementById('admin-pass').value = 'test123';
     document.getElementById('admin-confirm').value = 'test123';
@@ -1290,6 +1335,7 @@ function openEditVmModal(idx) {
     setGpuSelection('edit-gpu-mode', vm);
     document.getElementById('edit-net-mode').value = String(vm.networkMode);
     setEditAdapter(vm.netAdapter);
+    drawSwitchAdapters('edit-', vm.extraSwitches || []);
     onNetModeChange('edit-');
     updateEditVmModal();
     document.getElementById('edit-vm-overlay').classList.add('active');
@@ -1415,11 +1461,14 @@ async function saveEditVm() {
     var edits = [];
     var adapterChanged = values.netAdapter !== (draft.initial.netAdapter || '');
     if (values.ramMb !== draft.initial.ramMb) values.ramMb = alignRamMb(values.ramMb);
-    if (!hostBridge.isMac && (values.networkMode !== draft.initial.networkMode ||
+    var extra = extraSwitches('edit-');
+    var extraChanged = JSON.stringify(extra) !== JSON.stringify(draft.initial.extraSwitches || []);
+    if (!hostBridge.isMac && (extraChanged || values.networkMode !== draft.initial.networkMode ||
         (values.networkMode === 2 && adapterChanged))) {
         var netAdapter = adapterChanged ? values.netAdapter : document.getElementById('edit-net-adapter').value;
         edits.push({
             field: 'networkMode', value: String(values.networkMode),
+            extraSwitches: extraChanged ? extra : undefined,
             netAdapter: values.networkMode === 2 ? netAdapter : undefined
         });
     }

@@ -33,6 +33,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/mount.h>
 #include <sys/socket.h>
@@ -499,15 +500,28 @@ static void *heartbeat_thread(void *arg)
  *      kernel actually drops any stale addresses from a prior config.
  *
  * Reply: "ok" on success, "error:..." on failure. */
-static void handle_set_ip(int fd, const char *tag, const char *args)
+static void handle_set_ip(int fd, const char *tag, const char *args, const char *mac)
 {
     char ip[64], prefix[8], gw[64];
     const char *slash  = strchr(args, '/');
     const char *colon2 = slash ? strchr(slash, ':') : NULL;
     size_t ip_len, pfx_len;
+    char match[64] = "name: \"e*\"";
     char cmd[2400];
     int n, rc;
 
+    if (mac) {
+        char canonical[18];
+        for (int i = 0; i < 17; ++i) {
+            if ((i % 3 == 2) ? mac[i] != '-' : !strchr("0123456789abcdefABCDEF", mac[i])) {
+                send_reply(fd, tag, "error:bad_mac");
+                return;
+            }
+            canonical[i] = i % 3 == 2 ? ':' : mac[i];
+        }
+        canonical[17] = 0;
+        snprintf(match, sizeof(match), "macaddress: \"%s\"", canonical);
+    }
     if (!slash || !colon2) {
         send_reply(fd, tag, "error:bad_format");
         return;
@@ -520,6 +534,12 @@ static void handle_set_ip(int fd, const char *tag, const char *args)
     }
     memcpy(ip,     args,        ip_len);  ip[ip_len]   = '\0';
     memcpy(prefix, slash + 1,   pfx_len); prefix[pfx_len] = '\0';
+    struct in_addr address;
+    if (!inet_pton(AF_INET, ip, &address) || !inet_pton(AF_INET, colon2 + 1, &address) ||
+        !pfx_len || strspn(prefix, "0123456789") != pfx_len || atoi(prefix) > 32) {
+        send_reply(fd, tag, "error:bad_address");
+        return;
+    }
     snprintf(gw, sizeof(gw), "%s", colon2 + 1);
 
     n = snprintf(cmd, sizeof(cmd),
@@ -550,7 +570,7 @@ static void handle_set_ip(int fd, const char *tag, const char *args)
         "  renderer: $RENDERER\n"
         "  ethernets:\n"
         "    appsbnic:\n"
-        "      match: { name: \"e*\" }\n"
+        "      match: { %s }\n"
         "      dhcp4: false\n"
         "      dhcp6: false\n"
         "      addresses: [\"%s/%s\"]\n"
@@ -591,7 +611,7 @@ static void handle_set_ip(int fd, const char *tag, const char *args)
         "  sleep 0.5; "
         "done; "
         "echo 'set_ip: address never appeared'; ip -4 addr show; exit 1",
-        ip, prefix, gw, gw, ip);
+        match, ip, prefix, gw, gw, ip);
     if (n < 0 || n >= (int)sizeof(cmd)) {
         send_reply(fd, tag, "error:cmd_too_long");
         return;
@@ -1124,7 +1144,12 @@ static void handle_client(int fd)
             spawn_detached("sleep 1 && systemctl reboot");
         }
         else if (strncmp(cmd, "set_ip:", 7) == 0) {
-            handle_set_ip(fd, tag, cmd + 7);
+            handle_set_ip(fd, tag, cmd + 7, NULL);
+        }
+        else if (!strncmp(cmd, "set_ip_mac:", 11)) {
+            const char *mac = cmd + 11;
+            if (strlen(mac) < 19 || mac[17] != ' ') send_reply(fd, tag, "error:bad_format");
+            else handle_set_ip(fd, tag, mac + 18, mac);
         }
         else if (strcmp(cmd, "ssh_enable") == 0) {
             handle_ssh_enable(fd, tag);

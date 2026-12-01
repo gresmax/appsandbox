@@ -349,6 +349,13 @@ static void build_vm_json(JsonBuilder *jb, int i)
     jb_string(jb, L"gpuName", v->gpu_name);
     jb_int(jb, L"networkMode", v->network_mode);
     jb_string(jb, L"netAdapter", v->net_adapter);
+    jb_array_begin(jb, L"extraSwitches");
+    for (unsigned slot = 0; slot < v->extra_switches.count; ++slot) {
+        jb_append(jb, slot ? L",\"" : L"\"");
+        jb_append_escaped(jb, v->extra_switches.targets[slot]);
+        jb_append(jb, L"\"");
+    }
+    jb_array_end(jb);
     jb_bool(jb, L"isTemplate", v->is_template);
     if (v->is_template) {
         wchar_t template_id[ASB_TEMPLATE_ID_TEXT_SIZE];
@@ -1166,6 +1173,12 @@ static void handle_webview2_message(const wchar_t *json)
         }
         cfg.username = user_buf;
         cfg.password = pass_buf;
+        AsbSwitchList extra;
+        if (!asb_read_extra_switches(json, &extra)) {
+            SecureZeroMemory(pass_buf, sizeof(pass_buf));
+            ui_show_alert(L"Additional adapter selections are invalid.");
+            return;
+        }
         cfg.net_adapter = adapter_buf;
         cfg.is_template = is_tpl;
         cfg.disk_directory = disk_buf;
@@ -1188,7 +1201,7 @@ static void handle_webview2_message(const wchar_t *json)
                 return;
             }
         }
-        asb_vm_create(&cfg);
+        asb_vm_create_with_adapters(&cfg, &extra, NULL);
         SecureZeroMemory(pass_buf, sizeof(pass_buf));
         send_vm_list();
     } else if (wcscmp(action, L"startVm") == 0) {
@@ -1353,11 +1366,15 @@ static void handle_webview2_message(const wchar_t *json)
                 }
                 else if (wcscmp(field, L"networkMode") == 0) {
                     wchar_t adapter[256];
+                    AsbSwitchList extra;
+                    BOOL has_extra = json_has_key(json, L"extraSwitches");
                     BOOL has_adapter = json_has_key(json, L"netAdapter");
                     if (has_adapter && !json_get_string(json, L"netAdapter", adapter, ARRAYSIZE(adapter)))
                         error = L"The selected network adapter or switch is invalid.";
+                    else if (has_extra && !asb_read_extra_switches(json, &extra))
+                        error = L"Additional adapter selections are invalid.";
                     else {
-                        hr = asb_vm_set_network_selection(vm, _wtoi(value), has_adapter ? adapter : NULL);
+                        hr = asb_vm_set_network_adapters(vm, _wtoi(value), has_adapter ? adapter : NULL, has_extra ? &extra : NULL);
                         if (FAILED(hr)) error = L"Could not select the network adapter or switch.";
                     }
                 }

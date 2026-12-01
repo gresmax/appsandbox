@@ -304,6 +304,13 @@ static int append_vm_json(char *out, int cap, int pos, VmInstance *v)
     pos = append_wstr(out, cap, pos, v->gpu_name);
     pos += sprintf_s(out + pos, cap - pos, ",\"netAdapter\":");
     pos = append_wstr(out, cap, pos, v->net_adapter);
+    pos += sprintf_s(out + pos, cap - pos, ",\"extraSwitches\":[");
+    for (unsigned i = 0; i < v->extra_switches.count; ++i) {
+        if (i) out[pos++] = ',';
+        pos = append_wstr(out, cap, pos, v->extra_switches.targets[i]);
+    }
+    out[pos++] = ']';
+    out[pos] = 0;
     pos += sprintf_s(out + pos, cap - pos, ",\"diskResizeSupported\":%s,\"agentVersion\":\"%s\"}",
         v->disk_resize_supported ? "true" : "false", version[0] ? version : "unknown");
     return pos;
@@ -1458,6 +1465,12 @@ static int handle_request(PHTTP_REQUEST req)
             trim_ws(name); trim_ws(user);   /* match the GUI's .value.trim() */
             cfg.name = name; cfg.os_type = os; cfg.image_path = img;
             cfg.template_name=template_id?NULL:tpl;cfg.template_id=template_id;cfg.username = user; cfg.password = pass;
+            AsbSwitchList extra;
+            if (!asb_read_extra_switches(body, &extra)) {
+                SecureZeroMemory(pass, sizeof(pass));
+                send_err(req->RequestId,400,"Bad Request","invalid_arg","extraSwitches must contain up to seven switch targets from host_status.");
+                return 0;
+            }
             cfg.net_adapter = adapter;
             cfg.disk_directory = disk_directory;
             cfg.gpu_id = gpu_id;
@@ -1540,7 +1553,7 @@ static int handle_request(PHTTP_REQUEST req)
             WideCharToMultiByte(CP_UTF8,0,name,-1,nu,sizeof(nu),NULL,NULL);
             {
                 AsbVmId created_id = 0;
-                HRESULT hr = asb_vm_create_with_id(&cfg, &created_id);
+                HRESULT hr = asb_vm_create_with_adapters(&cfg, &extra, &created_id);
                 SecureZeroMemory(pass, sizeof(pass));
                 /* create is async + auto-starts; success/failure also via events/alerts */
                 send_hr(req->RequestId,cfg.is_template?"createTemplate":"createVm",nu,created_id,hr);
@@ -1645,6 +1658,11 @@ static int handle_request(PHTTP_REQUEST req)
                     (!api_json_get_int(body, L"hddGb", &hdd_gb) || hdd_gb < 1)) {
                     send_err(req->RequestId,400,"Bad Request","invalid_arg","hddGb must be a positive whole number.");return 0;
                 }
+                AsbSwitchList extra;
+                BOOL has_extra = api_json_has_key(body, L"extraSwitches");
+                if (has_extra && !asb_read_extra_switches(body, &extra)) {
+                    send_err(req->RequestId,400,"Bad Request","invalid_arg","Invalid extraSwitches array.");return 0;
+                }
                 has_adapter = api_json_has_key(body, L"netAdapter");
                 has_network_mode = api_json_get_int(body, L"networkMode", &network_mode);
                 if ((api_json_get_int(body,L"cpuCores",&iv) && iv<1) ||
@@ -1671,8 +1689,8 @@ static int handle_request(PHTTP_REQUEST req)
                         return 0;
                     }
                 }
-                if (has_network_mode || has_adapter) {
-                    hr = asb_vm_set_network_selection(vm, network_mode, has_adapter ? adapter : NULL);
+                if (has_network_mode || has_adapter || has_extra) {
+                    hr = asb_vm_set_network_adapters(vm, network_mode, has_adapter ? adapter : NULL, has_extra ? &extra : NULL);
                     if (FAILED(hr)) {
                         send_hr(req->RequestId, "editVm", nu, vm_id, hr);
                         return 0;

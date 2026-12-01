@@ -97,6 +97,10 @@ It preserves our four ivshmem changes, including support on macOS and the option
 See the [QEMU build notes](vendor/qemu-ivshmem/README.md) for the pinned source and
 rebuild instructions.
 
+## Multiple network adapters on Windows
+
+When creating a VM or editing a stopped VM, choose its primary network under **Network**. Under **Additional adapters**, select **Add adapter** and choose an existing Hyper-V switch for each extra NIC. For example, use NAT for the primary adapter and a private switch for a second adapter that connects to another VM. You can add up to seven switch adapters. An internal or private switch without a DHCP server may require guest IP configuration.
+
 # Tips:
 The default username is `user` and the default password is `test123`
 

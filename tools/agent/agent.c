@@ -1836,7 +1836,7 @@ static void handle_idd_connect(AsbConn *client, const char *tag)
 /* Forward declaration — defined after SSH proxy section */
 static void handle_ssh_enable(AsbConn *client, const char *tag);
 
-static ULONG primary_nic_index(void)
+static ULONG primary_nic_index(const char *mac)
 {
     ULONG buf_len = 15000;
     ULONG index = 0;
@@ -1855,6 +1855,14 @@ static ULONG primary_nic_index(void)
             for (cur = addrs; cur; cur = cur->Next) {
                 if (cur->IfType != IF_TYPE_ETHERNET_CSMACD || !cur->IfIndex)
                     continue;
+                if (mac) {
+                    const BYTE *bytes = cur->PhysicalAddress;
+                    char current[18];
+                    if (cur->PhysicalAddressLength != 6) continue;
+                    sprintf_s(current, sizeof(current), "%02X-%02X-%02X-%02X-%02X-%02X",
+                              bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5]);
+                    if (_stricmp(current, mac)) continue;
+                }
                 if (!index) index = cur->IfIndex;
                 if (cur->OperStatus == IfOperStatusUp) {
                     index = cur->IfIndex;
@@ -2050,11 +2058,18 @@ static void handle_client(AsbConn *client)
         else if (strcmp(cmd, "ssh_enable") == 0) {
             handle_ssh_enable(client, tag);
         }
-        else if (strncmp(cmd, "set_ip:", 7) == 0) {
+        else if (!strncmp(cmd, "set_ip:", 7) || !strncmp(cmd, "set_ip_mac:", 11)) {
             /* set_ip:172.20.0.X/PREFIX:GATEWAY */
             char ip[32] = {0}, prefix[8] = {0}, gateway[32] = {0};
             char *slash, *colon2;
             char *arg = cmd + 7;
+            char *mac = NULL;
+            if (!strncmp(cmd, "set_ip_mac:", 11)) {
+                mac = cmd + 11;
+                arg = strchr(mac, ' ');
+                if (!arg) { REPLY("error:bad_format"); continue; }
+                *arg++ = 0;
+            }
 
             /* Parse IP/prefix:gateway */
             slash = strchr(arg, '/');
@@ -2072,7 +2087,8 @@ static void handle_client(AsbConn *client)
             if (ip[0] && prefix[0] && gateway[0]) {
                 wchar_t wcmd[512];
                 wchar_t nic[32] = L"Ethernet";
-                ULONG nic_index = primary_nic_index();
+                ULONG nic_index = primary_nic_index(mac);
+                if (mac && !nic_index) { REPLY("error:adapter_missing"); continue; }
                 STARTUPINFOW si;
                 PROCESS_INFORMATION pi;
                 DWORD exit_code = 1;

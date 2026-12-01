@@ -784,6 +784,8 @@ static BOOL save_vm_list(void)
         fwprintf(f, L"NetworkMode=%d\n", VM_AT(i).network_mode);
         if (VM_AT(i).net_adapter[0] != L'\0')
             fwprintf(f, L"NetAdapter=%s\n", VM_AT(i).net_adapter);
+        for (unsigned j = 0; j < VM_AT(i).extra_switches.count; ++j)
+            fwprintf(f, L"ExtraSwitch=%s\n", VM_AT(i).extra_switches.targets[j]);
         if (VM_AT(i).mac_address[0])
             fwprintf(f, L"MacAddress=%s\n", VM_AT(i).mac_address);
         if (VM_AT(i).resources_iso_path[0] != L'\0')
@@ -974,6 +976,12 @@ static void load_vm_list(void)
             vm->network_mode = _wtoi(line + 12);
         else if (wcsncmp(line, L"NetAdapter=", 11) == 0)
             wcscpy_s(vm->net_adapter, 256, line + 11);
+        else if (wcsncmp(line, L"ExtraSwitch=", 12) == 0) {
+            AsbSwitchList *list = &vm->extra_switches;
+            if (list->count < ASB_MAX_EXTRA_ADAPTERS && hcn_is_switch_target(line + 12) &&
+                wcslen(line + 12) == 43)
+                wcscpy_s(list->targets[list->count++], 44, line + 12);
+        }
         else if (wcsncmp(line, L"MacAddress=", 11) == 0)
             wcsncpy_s(vm->mac_address, ARRAYSIZE(vm->mac_address), line + 11, _TRUNCATE);
         else if (wcsncmp(line, L"ResourcesIso=", 13) == 0)
@@ -1265,11 +1273,22 @@ static BOOL another_vm_uses_network_mode(const VmInstance *self, int mode)
     return FALSE;
 }
 
+static void release_extra_endpoints(AsbSwitchEndpoint *endpoints)
+{
+    for (unsigned i = 0; i < ASB_MAX_EXTRA_ADAPTERS; ++i) {
+        if (endpoints[i].guid[0]) {
+            hcn_delete_endpoint(&endpoints[i].id);
+            endpoints[i].guid[0] = 0;
+        }
+    }
+}
+
 ASB_API void asb_vm_cleanup_network(VmInstance *vm)
 {
     if (!vm) return;
-    if (vm->network_mode == NET_NONE) return;
     if (vm->network_cleaned) return;
+    release_extra_endpoints(vm->extra_endpoints);
+    if (vm->network_mode == NET_NONE) return;
     hcn_delete_endpoint(&vm->endpoint_id);
     /* The HCN network is shared across all VMs of the same mode
        (fixed GUID). Only tear it down if no other running VM is
@@ -1379,7 +1398,7 @@ static HRESULT try_endpoint_with_retry(const GUID *net_id, GUID *ep_id,
     return hr;
 }
 
-static HRESULT connect_vm_network(VmInstance *vm, VmConfig *config,
+static HRESULT connect_primary_network(VmInstance *vm, VmConfig *config,
                                   GUID *network_id, GUID *endpoint_id,
                                   wchar_t endpoint_guid[64], BOOL creating)
 {
@@ -1409,6 +1428,7 @@ static HRESULT connect_vm_network(VmInstance *vm, VmConfig *config,
         }
     }
 
+    if (vm->extra_switches.count) return hr;
     if (mode == NET_EXTERNAL) {
         EnterCriticalSection(&g_cs);
         vm->network_mode = NET_NONE;
@@ -1423,6 +1443,38 @@ static HRESULT connect_vm_network(VmInstance *vm, VmConfig *config,
     ZeroMemory(network_id, sizeof(*network_id));
     ZeroMemory(endpoint_id, sizeof(*endpoint_id));
     endpoint_guid[0] = L'\0';
+    return S_OK;
+}
+
+static HRESULT connect_vm_network(VmInstance *vm, VmConfig *config,
+                                  GUID *network_id, GUID *endpoint_id,
+                                  wchar_t endpoint_guid[64], BOOL creating)
+{
+    if (!vm) return HRESULT_FROM_WIN32(ERROR_CANCELLED);
+    HRESULT hr = connect_primary_network(vm, config, network_id, endpoint_id, endpoint_guid, creating);
+    if (FAILED(hr) || config->is_template) return hr;
+    for (unsigned i = 0; i < vm->extra_switches.count; ++i) {
+        GUID network;
+        AsbSwitchEndpoint *ep = &config->extra_endpoints[i];
+        const wchar_t *target = vm->extra_switches.targets[i];
+        if (!hcn_is_switch_target(target)) hr = E_INVALIDARG;
+        else hr = hcn_prepare_external_network(&network, target);
+        if (SUCCEEDED(hr)) {
+            /* Reserve a distinct, stable MAC for each slot on this VM. */
+            wcscpy_s(ep->mac, ARRAYSIZE(ep->mac), config->mac_address);
+            unsigned last = (unsigned)wcstoul(ep->mac + 15, NULL, 16);
+            swprintf_s(ep->mac + 15, 3, L"%02X", last ^ (i + 1));
+            hr = hcn_create_endpoint(&network, &ep->id, ep->guid, ARRAYSIZE(ep->guid), NULL, ep->mac);
+        }
+        if (FAILED(hr)) {
+            asb_log(L"Could not attach adapter %u to %s (0x%08X).", i + 2, target, hr);
+            release_extra_endpoints(config->extra_endpoints);
+            if (*endpoint_guid) hcn_delete_endpoint(endpoint_id);
+            *endpoint_guid = 0;
+            return hr;
+        }
+        ++config->extra_count;
+    }
     return S_OK;
 }
 
@@ -1453,6 +1505,7 @@ static DWORD WINAPI start_vm_thread(LPVOID param)
     }
     vm->network_id = args->network_id;
     vm->endpoint_id = args->endpoint_id;
+    memcpy(vm->extra_endpoints, args->config.extra_endpoints, sizeof(vm->extra_endpoints));
 
     prepare_gpu_driver_shares(&args->config, TRUE);
 
@@ -1470,6 +1523,7 @@ static DWORD WINAPI start_vm_thread(LPVOID param)
             hcn_delete_endpoint(&args->endpoint_id);
             endpoint_guid_str[0] = L'\0';
         }
+        release_extra_endpoints(vm->extra_endpoints);
         vm->starting = FALSE;
         notify_state(vm_handle(vm), FALSE, g_state_ud);
         free(args); return 1;
@@ -1480,6 +1534,7 @@ static DWORD WINAPI start_vm_thread(LPVOID param)
     if (wcscmp(vm->gpu_id, args->config.gpu_id) != 0) save_vm_list();
     if (FAILED(hr)) {
         asb_log(L"Error: Failed to start VM (0x%08X)", hr);
+        release_extra_endpoints(vm->extra_endpoints);
         if (hr == (HRESULT)0x800705AF)
             asb_alert(L"The host doesn't have enough resources to start this VM.");
     } else {
@@ -1826,7 +1881,15 @@ disk_ready:
         /* Allocate heap copy to pass to completion */
         {
             VmInstance *heap_inst = (VmInstance *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(VmInstance));
-            if (heap_inst) memcpy(heap_inst, &temp_inst, sizeof(VmInstance));
+            if (!heap_inst) {
+                hcs_terminate_vm(&temp_inst);
+                hcs_close_vm(&temp_inst);
+                if (args->endpoint_guid[0]) hcn_delete_endpoint(&args->endpoint_id);
+                args->result = E_OUTOFMEMORY;
+                wcscpy_s(args->error_msg, ARRAYSIZE(args->error_msg), L"Could not retain the running VM");
+                goto done;
+            }
+            memcpy(heap_inst, &temp_inst, sizeof(VmInstance));
             args->vm_inst = heap_inst;
         }
 
@@ -1837,6 +1900,7 @@ disk_ready:
     }
 
 done:
+    if (FAILED(args->result)) release_extra_endpoints(args->config.extra_endpoints);
     SecureZeroMemory(args->config.admin_pass, sizeof(args->config.admin_pass));
     /* Clean up staging dir */
     {
@@ -1875,6 +1939,7 @@ done:
                     inst->network_mode = heap_inst->network_mode;
                     inst->network_id = args->network_id;
                     inst->endpoint_id = args->endpoint_id;
+                    memcpy(inst->extra_endpoints, args->config.extra_endpoints, sizeof(inst->extra_endpoints));
                     HeapFree(GetProcessHeap(), 0, heap_inst);
                     args->vm_inst = NULL;
                     hcs_register_vm_callback(inst);
@@ -1921,6 +1986,7 @@ done:
             if (args->vm_inst) {
                 hcs_unregister_vm_callback(args->vm_inst);
                 hcs_close_vm(args->vm_inst);
+                release_extra_endpoints(args->config.extra_endpoints);
                 HeapFree(GetProcessHeap(), 0, args->vm_inst);
                 args->vm_inst = NULL;
             }
@@ -2953,7 +3019,15 @@ static DWORD WINAPI linux_create_thread(LPVOID param)
 
         {
             VmInstance *heap_inst = (VmInstance *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(VmInstance));
-            if (heap_inst) memcpy(heap_inst, &temp_inst, sizeof(VmInstance));
+            if (!heap_inst) {
+                hcs_terminate_vm(&temp_inst);
+                hcs_close_vm(&temp_inst);
+                if (args->endpoint_guid[0]) hcn_delete_endpoint(&args->endpoint_id);
+                args->result = E_OUTOFMEMORY;
+                wcscpy_s(args->error_msg, ARRAYSIZE(args->error_msg), L"Could not retain the running VM");
+                goto done;
+            }
+            memcpy(heap_inst, &temp_inst, sizeof(VmInstance));
             args->vm_inst = heap_inst;
         }
 
@@ -2961,6 +3035,7 @@ static DWORD WINAPI linux_create_thread(LPVOID param)
     }
 
 done:
+    if (FAILED(args->result)) release_extra_endpoints(args->config.extra_endpoints);
     {
         VmInstance *inst;
         int idx;
@@ -2985,6 +3060,7 @@ done:
                     inst->network_mode = heap_inst->network_mode;
                     inst->network_id = args->network_id;
                     inst->endpoint_id = args->endpoint_id;
+                    memcpy(inst->extra_endpoints, args->config.extra_endpoints, sizeof(inst->extra_endpoints));
                     HeapFree(GetProcessHeap(), 0, heap_inst);
                     args->vm_inst = NULL;
                     hcs_register_vm_callback(inst);
@@ -3023,6 +3099,7 @@ done:
             if (args->vm_inst) {
                 hcs_unregister_vm_callback(args->vm_inst);
                 hcs_close_vm(args->vm_inst);
+                release_extra_endpoints(args->config.extra_endpoints);
                 HeapFree(GetProcessHeap(), 0, args->vm_inst);
                 args->vm_inst = NULL;
             }
@@ -3427,6 +3504,42 @@ ASB_API const wchar_t *asb_validate_password(const wchar_t *os_type,
     return NULL;
 }
 
+static BOOL valid_extra_switches(const AsbSwitchList *list)
+{
+    if (list->count > ASB_MAX_EXTRA_ADAPTERS) return FALSE;
+    for (unsigned i = 0; i < list->count; ++i) {
+        GUID id;
+        const wchar_t *s = list->targets[i];
+        if (wcsnlen_s(s, 44) != 43 || !hcn_is_switch_target(s) ||
+            FAILED(hcn_prepare_external_network(&id, s))) return FALSE;
+    }
+    return TRUE;
+}
+
+ASB_API BOOL asb_read_extra_switches(const wchar_t *body, AsbSwitchList *list)
+{
+    ZeroMemory(list, sizeof(*list));
+    if (!api_json_has_key(body, L"extraSwitches")) return TRUE;
+    ApiJson json;
+    ApiJsonToken *tokens = calloc(8192, sizeof(*tokens));
+    if (!tokens) return FALSE;
+    BOOL ok = api_json_parse(&json, body, tokens, 8192);
+    int array = ok ? api_json_field(&json, 0, L"extraSwitches") : -1;
+    ok = array >= 0 && tokens[array].type == API_JSON_ARRAY;
+    if (ok) {
+        for (int i = array + 1; i < tokens[array].next; i = tokens[i].next) {
+            if (list->count == ASB_MAX_EXTRA_ADAPTERS ||
+                !api_json_string(&json, i, list->targets[list->count], 44)) {
+                ok = FALSE;
+                break;
+            }
+            ++list->count;
+        }
+    }
+    free(tokens);
+    return ok && valid_extra_switches(list);
+}
+
 static HRESULT validate_network_selection(const wchar_t *adapter)
 {
     if (!adapter) return S_OK;
@@ -3441,6 +3554,11 @@ ASB_API HRESULT asb_vm_create(const AsbVmConfig *config)
 }
 
 ASB_API HRESULT asb_vm_create_with_id(const AsbVmConfig *config, AsbVmId *created_id)
+{
+    return asb_vm_create_with_adapters(config, NULL, created_id);
+}
+
+ASB_API HRESULT asb_vm_create_with_adapters(const AsbVmConfig *config, const AsbSwitchList *extra, AsbVmId *created_id)
 {
     if (created_id) *created_id = 0;
     if (g_config_load_failed) return E_FAIL;
@@ -3479,6 +3597,7 @@ ASB_API HRESULT asb_vm_create_with_id(const AsbVmConfig *config, AsbVmId *create
         selected.template_name=g_templates[index].name;
     }
 
+    if (extra && !valid_extra_switches(extra)) return E_INVALIDARG;
     hr = validate_network_selection(config->net_adapter);
     if (FAILED(hr)) {
         asb_log(L"Could not select the network adapter or switch (0x%08X).", hr);
@@ -3650,6 +3769,7 @@ ASB_API HRESULT asb_vm_create_with_id(const AsbVmConfig *config, AsbVmId *create
     if (!inst->unique_id) return E_FAIL;
     if (created_id) *created_id = inst->unique_id;
 
+    if (!is_template_create && extra) inst->extra_switches = *extra;
     /* Net adapter */
     if (config->net_adapter && config->net_adapter[0] != L'\0' &&
         wcscmp(config->net_adapter, L"(Auto)") != 0)
@@ -3662,7 +3782,7 @@ ASB_API HRESULT asb_vm_create_with_id(const AsbVmConfig *config, AsbVmId *create
         cfg.network_mode = NET_NONE;
     }
 
-    if (cfg.network_mode != NET_NONE) {
+    if (cfg.network_mode != NET_NONE || inst->extra_switches.count) {
         hr = ensure_vm_mac_address(inst);
         if (FAILED(hr)) return hr;
         wcscpy_s(cfg.mac_address, ARRAYSIZE(cfg.mac_address), inst->mac_address);
@@ -3935,6 +4055,7 @@ build_failed:
         return hr;
     }
 
+    memcpy(inst->extra_endpoints, cfg.extra_endpoints, sizeof(inst->extra_endpoints));
     /* Create HCS VM */
     asb_log(L"Creating %sVM \"%s\"...", is_template_create ? L"template " : L"", cfg.name);
     if (_wcsicmp(cfg.os_type, L"Windows") == 0) prepare_gpu_driver_shares(&cfg, TRUE);
@@ -3946,6 +4067,7 @@ build_failed:
         asb_alert(L"Failed to start VM, check its configuration.");
         /* HCS rejected the VM after we already created the HCN endpoint.
            Free the endpoint so its IP reservation doesn't leak. */
+        release_extra_endpoints(inst->extra_endpoints);
         if (endpoint_guid_str[0] != L'\0') {
             hcn_delete_endpoint(&inst->endpoint_id);
             endpoint_guid_str[0] = L'\0';
@@ -3979,6 +4101,7 @@ build_failed:
         asb_log(L"VM \"%s\" %s.", cfg.name, is_template_create ? L"started (template)" : L"created and started");
     } else {
         asb_log(L"VM \"%s\" created but failed to start (0x%08X).", cfg.name, hr);
+        release_extra_endpoints(inst->extra_endpoints);
         if (hr == (HRESULT)0x800705AF)
             asb_alert(L"The host doesn't have enough resources to start this VM.");
         else
@@ -4008,7 +4131,7 @@ ASB_API HRESULT asb_vm_start(AsbVm vm, int snap_idx, int branch_idx,
     if (inst->running) { asb_log(L"VM \"%s\" is already running.", inst->name); return S_FALSE; }
     inst->display_suppressed = FALSE;
     if (resolve_vm_gpu_selection(inst)) save_vm_list();
-    if (inst->network_mode != NET_NONE) {
+    if (inst->network_mode != NET_NONE || inst->extra_switches.count) {
         HRESULT hr = ensure_vm_mac_address(inst);
         if (FAILED(hr)) return hr;
         if (hr == S_OK) save_vm_list();
@@ -4525,11 +4648,18 @@ ASB_API HRESULT asb_vm_set_network(AsbVm vm, int mode)
 
 ASB_API HRESULT asb_vm_set_network_selection(AsbVm vm, int mode, const wchar_t *adapter)
 {
+    return asb_vm_set_network_adapters(vm, mode, adapter, NULL);
+}
+
+ASB_API HRESULT asb_vm_set_network_adapters(AsbVm vm, int mode, const wchar_t *adapter, const AsbSwitchList *extra)
+{
     int idx = vm_index_of(vm);
     if (idx < 0) return E_INVALIDARG;
     VmInstance *inst = &VM_AT(idx);
     if (!vm_config_editable(inst)) return E_ACCESSDENIED;
     if (mode < NET_NONE || mode > NET_INTERNAL || (adapter && mode != NET_EXTERNAL)) return E_INVALIDARG;
+    AsbSwitchList previous_extra = inst->extra_switches;
+    if (extra && !valid_extra_switches(extra)) return E_INVALIDARG;
     int previous_mode = inst->network_mode;
     wchar_t previous_adapter[ARRAYSIZE(inst->net_adapter)];
     if (adapter) {
@@ -4540,7 +4670,9 @@ ASB_API HRESULT asb_vm_set_network_selection(AsbVm vm, int mode, const wchar_t *
                  wcscmp(adapter, L"(Auto)") ? adapter : L"");
     }
     inst->network_mode = mode;
+    if (extra) inst->extra_switches = *extra;
     if (!save_vm_list()) {
+        inst->extra_switches = previous_extra;
         inst->network_mode = previous_mode;
         if (adapter) wcscpy_s(inst->net_adapter, ARRAYSIZE(inst->net_adapter), previous_adapter);
         return E_FAIL;

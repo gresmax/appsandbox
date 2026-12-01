@@ -11,6 +11,7 @@
 #define ASB_CORE_H
 
 #include <windows.h>
+#include "switch_adapters.h"
 #include "asb_vm_id.h"
 #include "asb_template_id.h"
 
@@ -132,6 +133,7 @@ ASB_API void asb_set_vm_removed_callback(AsbVmRemovedCallback cb, void *user_dat
    On success, returns S_OK and the new VM is added to the internal list.
    Depending on config, this may start a background VHDX creation thread. */
 ASB_API HRESULT asb_vm_create(const AsbVmConfig *config);
+ASB_API HRESULT asb_vm_create_with_adapters(const AsbVmConfig *config, const AsbSwitchList *extra, AsbVmId *created_id);
 ASB_API HRESULT asb_vm_create_with_id(const AsbVmConfig *config, AsbVmId *created_id);
 
 ASB_API const wchar_t *asb_validate_username(const wchar_t *os_type,
@@ -206,6 +208,8 @@ ASB_API HRESULT asb_vm_set_cpu(AsbVm vm, DWORD cores);
 ASB_API HRESULT asb_vm_set_gpu(AsbVm vm, int gpu_mode);
 ASB_API HRESULT asb_vm_set_gpu_selection(AsbVm vm, int gpu_mode, const wchar_t *gpu_id);
 ASB_API HRESULT asb_vm_set_network(AsbVm vm, int mode);
+ASB_API BOOL asb_read_extra_switches(const wchar_t *json, AsbSwitchList *list);
+ASB_API HRESULT asb_vm_set_network_adapters(AsbVm vm, int mode, const wchar_t *adapter, const AsbSwitchList *extra);
 ASB_API HRESULT asb_vm_set_network_selection(AsbVm vm, int mode, const wchar_t *adapter);
 
 /* ---- Snapshots ---- */

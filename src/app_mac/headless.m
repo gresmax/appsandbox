@@ -1139,7 +1139,7 @@ static int handle_request(int fd, HttpReq *r) {
             if (b[@"networkMode"] && (net<0 || net>3)) {
                 send_err(fd,400,"Bad Request",@"invalid_arg",@"networkMode must be between 0 and 3.");return 0;
             }
-            if (net!=1 || [b[@"gpuId"] length] || [b[@"netAdapter"] length]) {
+            if (b[@"extraSwitches"] || net!=1 || [b[@"gpuId"] length] || [b[@"netAdapter"] length]) {
                 send_501(fd,@"Selected GPU or network mode");return 0;
             }
             NSString *templateName = [b[@"templateName"] isKindOfClass:[NSString class]] ? b[@"templateName"] : @"";
@@ -1255,7 +1255,7 @@ static int handle_request(int fd, HttpReq *r) {
             if (isPUT) {   /* edit -- VM must be stopped (and not installing) */
                 NSDictionary *b = requestBody;
                 if ([b[@"gpuId"] length]) { send_501(fd,@"GPU selection");return 0; }
-                if (b[@"netAdapter"]) { send_501(fd,@"Network adapter selection");return 0; }
+                if (b[@"netAdapter"] || b[@"extraSwitches"]) { send_501(fd,@"Network adapter selection");return 0; }
                 __block int conflict = 0;
                 on_main(^{
                     AsbVmMac *v = asb_mac_vm_find_by_id(vm_id);

@@ -143,6 +143,12 @@
                 <select id="net-adapter"></select>
             </div>
 
+            <label class="windows-host-only">Additional adapters:</label>
+            <div class="windows-host-only">
+                <div id="extra-adapters"></div>
+                <button type="button" id="add-adapter" onclick="addSwitchAdapter('')">Add adapter</button>
+            </div>
+
             <label>Username:</label>
             <div class="cred-row">
                 <input type="text" id="admin-user" value="user" class="input-md" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" required>
@@ -234,6 +240,11 @@
                         <option value="3">Internal</option>
                     </select>
                     <select id="edit-net-adapter" aria-label="Adapter or switch"></select>
+                </div>
+                <label class="win-only">Additional adapters:</label>
+                <div class="win-only">
+                    <div id="edit-extra-adapters"></div>
+                    <button type="button" id="edit-add-adapter" onclick="addSwitchAdapter('edit-')">Add adapter</button>
                 </div>
             </div>
             <span id="edit-vm-warn" class="field-warn" aria-live="polite"></span>

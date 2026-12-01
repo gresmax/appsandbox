@@ -381,6 +381,17 @@ int do_prefetch_repo(const wchar_t *tag, const wchar_t *mesa_tag,
         wchar_t agent_src[MAX_PATH], dst[MAX_PATH];
         swprintf_s(agent_src, MAX_PATH,
                    L"%s\\tools\\linux\\agent", extracted_root);
+        /* Use the control agent shipped with this host so its network commands
+           match the host protocol. Older packages use the tagged source. */
+        wchar_t bundled_agent[MAX_PATH];
+        DWORD length = GetModuleFileNameW(NULL, bundled_agent, ARRAYSIZE(bundled_agent));
+        wchar_t *slash = length && length < ARRAYSIZE(bundled_agent) ? wcsrchr(bundled_agent, L'\\') : NULL;
+        BOOL have_bundled_agent = FALSE;
+        if (slash) {
+            *slash = 0;
+            if (wcscat_s(bundled_agent, ARRAYSIZE(bundled_agent), L"\\resources\\linux-agent\\appsandbox-agent.c") == 0)
+                have_bundled_agent = GetFileAttributesW(bundled_agent) != INVALID_FILE_ATTRIBUTES;
+        }
         const wchar_t *files[] = {
             L"appsandbox-agent.c", L"appsandbox-audio.c",
             L"appsandbox-clipboard.c", L"appsandbox-display.c",
@@ -391,7 +402,10 @@ int do_prefetch_repo(const wchar_t *tag, const wchar_t *mesa_tag,
         u_mkdir_p(out_agent);
         for (int i = 0; i < (int)(sizeof(files) / sizeof(files[0])); i++) {
             wchar_t s[MAX_PATH];
-            swprintf_s(s, MAX_PATH, L"%s\\%s", agent_src, files[i]);
+            if (have_bundled_agent && !wcscmp(files[i], L"appsandbox-agent.c"))
+                wcscpy_s(s, MAX_PATH, bundled_agent);
+            else
+                swprintf_s(s, MAX_PATH, L"%s\\%s", agent_src, files[i]);
             swprintf_s(dst, MAX_PATH, L"%s\\%s", out_agent, files[i]);
             if (u_cp_file(s, dst) != 0) goto failed;
         }
