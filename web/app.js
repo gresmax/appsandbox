@@ -411,8 +411,10 @@ function setEditAdapter(target) {
         return opt.cloneNode(true);
     });
     sel.replaceChildren(...options);
+    if (target && !options.some(opt => opt.value === target)) {
+        sel.add(new Option('Unavailable (' + target + ')', target));
+    }
     sel.value = target || '';
-    if (sel.selectedIndex < 0) sel.value = '';
 }
 
 /* ---- Templates ---- */
@@ -1159,7 +1161,7 @@ function buildRowCells(vm, i, statusTd) {
         makeIconCell('shutdown', '\u23FB', vm.running && !bld, function() { sendCmd('shutdownVm', {vmId: vm.id}); }, '', 'Request a graceful shutdown from the guest OS'),
         makeIconCell('stop', '\u2715\uFE0F', vm.running && !bld, function() { onStopVm(vmIndexById(vm.id)); }, '', 'Force power off the VM immediately (may lose unsaved guest data)'),
         makeIconCell('delete', '\uD83D\uDDD1\uFE0F', !bld, function() { onDeleteVm(vmIndexById(vm.id)); }, vm.running ? 'running' : '', 'Delete this VM and its virtual disks'),
-        makeIconCell('edit', '\u270F\uFE0F', canEditVm(vm), function() { openEditVmModal(vmIndexById(vm.id)); }, '', 'Edit VM configuration — VM must be stopped and fully installed'),
+        makeIconCell('edit', '\u270F\uFE0F', canOpenVmSettings(vm), function() { openEditVmModal(vmIndexById(vm.id)); }, '', canEditVm(vm) ? 'Edit VM settings' : 'View VM settings'),
     );
     return cells;
 }
@@ -1319,14 +1321,27 @@ function canEditVm(vm) {
     return vm.installComplete && !vm.isTemplate && !vm.running && !vm.starting && !vm.buildingVhdx;
 }
 
+function canOpenVmSettings(vm) {
+    return !vm.isTemplate && (vm.running || vm.starting || canEditVm(vm));
+}
+
 function openEditVmModal(idx) {
     var vm = vms[idx];
-    if (!vm || !canEditVm(vm)) return;
+    if (!vm || !canOpenVmSettings(vm)) return;
     editVmState = {
-        id: vm.id, name: vm.name, initial: Object.assign({}, vm), netAdapter: vm.netAdapter || '',
+        id: vm.id, name: vm.name,
         previousFocus: rowCache[vm.id].querySelector('.edit')
     };
-    document.getElementById('edit-vm-title').textContent = 'Edit ' + vm.name;
+    loadVmSettings(vm);
+    onNetModeChange('edit-');
+    updateEditVmModal();
+    document.getElementById('edit-vm-overlay').classList.add('active');
+    document.getElementById(canEditVm(vm) ? 'edit-ram-size' : 'btn-close-edit-vm').focus();
+}
+
+function loadVmSettings(vm) {
+    editVmState.initial = Object.assign({}, vm);
+    editVmState.netAdapter = vm.netAdapter || '';
     document.getElementById('edit-ram-size').value = vm.ramMb;
     document.getElementById('edit-ram-size').min = 4096;
     document.getElementById('edit-cpu-cores').value = vm.cpuCores;
@@ -1336,10 +1351,6 @@ function openEditVmModal(idx) {
     document.getElementById('edit-net-mode').value = String(vm.networkMode);
     setEditAdapter(vm.netAdapter);
     drawSwitchAdapters('edit-', vm.extraSwitches || []);
-    onNetModeChange('edit-');
-    updateEditVmModal();
-    document.getElementById('edit-vm-overlay').classList.add('active');
-    document.getElementById('edit-ram-size').focus();
 }
 
 function closeEditVmModal() {
@@ -1389,7 +1400,20 @@ function updateEditVmModal() {
     if (!editVmState) return;
     var vm = vms[vmIndexById(editVmState.id)];
     if (!vm) { closeEditVmModal(); return; }
-    document.getElementById("edit-vm-title").textContent = "Edit " + vm.name;
+    var readOnly = !canEditVm(vm);
+    document.getElementById('edit-vm-fields').disabled = readOnly;
+    document.getElementById('btn-close-edit-vm').textContent = readOnly ? 'Close' : 'Cancel';
+    document.getElementById('btn-save-edit-vm').hidden = readOnly;
+    document.getElementById('edit-vm-title').textContent = (readOnly ? 'Settings for ' : 'Edit ') + vm.name;
+    document.getElementById('edit-disk-path').value = vm.diskPath || '';
+    if (readOnly) {
+        loadVmSettings(vm);
+        updateNetworkSelector('edit-');
+        document.getElementById('edit-disk-hint').textContent = '';
+        document.getElementById('edit-vm-warn').textContent = 'Settings are read-only. Shut down the VM to make changes.';
+        document.getElementById('btn-save-edit-vm').disabled = true;
+        return;
+    }
     var values = editVmValues();
     var conflict = false;
     var fields = { ramMb: 'edit-ram-size', cpuCores: 'edit-cpu-cores', hddGb: 'edit-hdd-size' };
@@ -1424,21 +1448,15 @@ function updateEditVmModal() {
             editVmState.initial.gpuId = vm.gpuId;
         }
     }
-    var disabled = !canEditVm(vm);
-    document.querySelectorAll('#edit-vm-overlay input, #edit-vm-overlay select').forEach(function(el) {
-        el.disabled = !!disabled;
-    });
-    document.getElementById('edit-disk-path').value = vm.diskPath || '';
     var diskError = vm.hasSnapshots ? 'Disk growth requires a VM without snapshots or branches.' :
         hostBridge.isMac ? vm.diskResizeAgentError : '';
-    disk.disabled = disabled || !!diskError;
+    disk.disabled = !!diskError;
     disk.parentElement.title = diskError || '';
     document.getElementById('edit-disk-hint').textContent = diskError ||
         (vm.diskResizeAgentError ? 'After increasing the disk, extend the partition inside the guest.' :
         'Enter the new total capacity to expand the disk.');
     var values = editVmValues();
-    var error = disabled ? 'Only fully installed, stopped VMs can be edited.' :
-        conflict ? 'These settings changed in another interface. Reopen this editor to review the latest values.' : editVmValidationError(values);
+    var error = conflict ? 'These settings changed in another interface. Reopen this editor to review the latest values.' : editVmValidationError(values);
     document.getElementById('edit-vm-warn').textContent = error;
     document.getElementById('btn-save-edit-vm').disabled = !!error;
 }

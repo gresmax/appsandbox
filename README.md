@@ -103,6 +103,8 @@ When creating a VM or editing a stopped VM, choose its primary network under **N
 
 ## Expand an existing VM disk on Windows
 
+You can open the settings button (pencil icon) while a VM is running to inspect its configuration, including its disk file. Shut down the VM to edit those settings.
+
 Shut down the VM, open **Edit VM**, and check **Disk file** for the active VHDX path on the host. Enter the new total capacity in **Disk Size**, select **Save**, and confirm the increase. For example, enter 80 to grow a 64 GB disk by 16 GB. Disk growth requires a fully installed VM without snapshots or branches.
 
 Start the VM to let a compatible guest agent extend the system partition. If the editor warns that automatic growth is unavailable, the extra capacity may appear as unallocated space inside the guest.
