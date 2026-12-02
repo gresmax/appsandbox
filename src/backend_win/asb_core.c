@@ -4592,6 +4592,11 @@ ASB_API HRESULT asb_vm_set_cpu(AsbVm vm, DWORD cores)
 
 ASB_API HRESULT asb_vm_set_disk_size(AsbVm vm, DWORD hdd_gb)
 {
+    return asb_vm_grow_disk(vm, hdd_gb, FALSE);
+}
+
+ASB_API HRESULT asb_vm_grow_disk(AsbVm vm, DWORD hdd_gb, BOOL allow_manual_partition_growth)
+{
     int idx = vm_index_of(vm);
     if (idx < 0) return E_INVALIDARG;
     VmInstance *inst = &VM_AT(idx);
@@ -4601,7 +4606,7 @@ ASB_API HRESULT asb_vm_set_disk_size(AsbVm vm, DWORD hdd_gb)
     if (hdd_gb == inst->hdd_gb) return S_FALSE;
     if (SNAP_AT(idx).count || SNAP_AT(idx).base_branch_count)
         return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
-    if (!inst->disk_resize_supported)
+    if (!inst->disk_resize_supported && !allow_manual_partition_growth)
         return HRESULT_FROM_WIN32(ERROR_NOT_CAPABLE);
 
     HRESULT hr = vhdx_grow(inst->vhdx_path, hdd_gb);

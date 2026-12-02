@@ -331,6 +331,7 @@ static void build_vm_json(JsonBuilder *jb, int i)
     jb_string(jb, L"osName", asb_api_guest_os_name(v->os_type));
     asb_vm_disk_directory(asb_vm_get(i), disk_directory, MAX_PATH);
     jb_string(jb, L"diskDirectory", disk_directory);
+    jb_string(jb, L"diskPath", v->vhdx_path);
     jb_bool(jb, L"running", v->running);
     jb_bool(jb, L"starting", v->starting);
     jb_bool(jb, L"shuttingDown", v->shutdown_requested);
@@ -1340,8 +1341,10 @@ static void handle_webview2_message(const wchar_t *json)
                 error = NULL;
                 if (disk_edit) {
                     int hdd_gb;
+                    BOOL manual = FALSE;
+                    json_get_bool(json, L"allowManualPartitionGrowth", &manual);
                     if (api_json_get_int(json, L"value", &hdd_gb))
-                        hr = asb_vm_set_disk_size(vm, (DWORD)hdd_gb);
+                        hr = asb_vm_grow_disk(vm, (DWORD)hdd_gb, manual);
                     if (hr == HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED))
                         error = L"Disk growth requires a completed VM without snapshots or branches.";
                     else if (hr == HRESULT_FROM_WIN32(ERROR_NOT_CAPABLE))

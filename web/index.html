@@ -218,9 +218,12 @@
                     <span class="host-info" id="edit-host-cpu"></span>
                 </div>
 
+                <label for="edit-disk-path">Disk file:</label>
+                <input type="text" id="edit-disk-path" readonly spellcheck="false">
                 <label for="edit-hdd-size">Disk Size:</label>
                 <div class="form-row">
-                    <input type="number" id="edit-hdd-size" class="input-sm" aria-describedby="edit-vm-warn"> GB
+                    <input type="number" id="edit-hdd-size" class="input-sm" aria-describedby="edit-disk-hint edit-vm-warn"> GB
+                    <small id="edit-disk-hint"></small>
                 </div>
 
                 <label for="edit-gpu-mode" class="win-only">GPU:</label>

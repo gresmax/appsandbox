@@ -2450,6 +2450,7 @@ NSDictionary *asb_mac_vm_snapshot(const AsbVmMac *vm) {
         @"osType":          guest?[[NSString alloc] initWithBytes:guest->id length:wcslen(guest->id)*sizeof(wchar_t) encoding:NSUTF32LittleEndianStringEncoding]:@(vm->os_type),
         @"osName":          guest?[[NSString alloc] initWithBytes:guest->name length:wcslen(guest->name)*sizeof(wchar_t) encoding:NSUTF32LittleEndianStringEncoding]:@(vm->os_type),
         @"diskDirectory":   [VmDir diskDirectoryForVm:@(vm->name)].URLByDeletingLastPathComponent.path,
+        @"diskPath":        [VmDir diskImageURLFor:@(vm->name)].path,
         @"state":           @(asb_mac_vm_state(vm)),
         @"building":        @(asb_mac_vm_is_building(vm)),
         @"progress":        @(vm->install_progress < 0 ? 0 : vm->install_progress),

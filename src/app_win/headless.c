@@ -285,6 +285,8 @@ static int append_vm_json(char *out, int cap, int pos, VmInstance *v)
     asb_vm_disk_directory((AsbVm)v, disk_directory, MAX_PATH);
     pos += sprintf_s(out + pos, cap - pos, ",\"diskDirectory\":");
     pos = append_wstr(out, cap, pos, disk_directory);
+    pos += sprintf_s(out + pos, cap - pos, ",\"diskPath\":");
+    pos = append_wstr(out, cap, pos, v->vhdx_path);
     pos += sprintf_s(out + pos, cap - pos,
         ",\"state\":\"%s\",\"running\":%s,\"agentOnline\":%s,\"installComplete\":%s,"
         "\"building\":%s,\"progress\":%d,\"sshState\":%d,\"sshPort\":%lu,"

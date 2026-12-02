@@ -443,6 +443,8 @@ th.icon-col, td.icon-col {
     flex-shrink: 0;
 }
 #edit-vm-overlay .modal { max-width: 480px; }
+#edit-disk-path { min-width: 0; width: 100%; }
+#edit-disk-hint { flex-basis: 100%; color: var(--text-dim); }
 .modal-form-body {
     min-height: 0;
     overflow-y: auto;

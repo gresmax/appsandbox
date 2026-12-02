@@ -101,6 +101,12 @@ rebuild instructions.
 
 When creating a VM or editing a stopped VM, choose its primary network under **Network**. Under **Additional adapters**, select **Add adapter** and choose an existing Hyper-V switch for each extra NIC. For example, use NAT for the primary adapter and a private switch for a second adapter that connects to another VM. You can add up to seven switch adapters. An internal or private switch without a DHCP server may require guest IP configuration.
 
+## Expand an existing VM disk on Windows
+
+Shut down the VM, open **Edit VM**, and check **Disk file** for the active VHDX path on the host. Enter the new total capacity in **Disk Size**, select **Save**, and confirm the increase. For example, enter 80 to grow a 64 GB disk by 16 GB. Disk growth requires a fully installed VM without snapshots or branches.
+
+Start the VM to let a compatible guest agent extend the system partition. If the editor warns that automatic growth is unavailable, the extra capacity may appear as unallocated space inside the guest.
+
 ## Virtual display refresh rate on Windows
 
 For a locally test-signed build, select **Test Mode** when creating the Windows VM so it can load the bundled virtual display driver.

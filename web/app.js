@@ -1428,9 +1428,14 @@ function updateEditVmModal() {
     document.querySelectorAll('#edit-vm-overlay input, #edit-vm-overlay select').forEach(function(el) {
         el.disabled = !!disabled;
     });
-    var diskError = vm.hasSnapshots ? 'Disk growth requires a VM without snapshots or branches.' : vm.diskResizeAgentError;
+    document.getElementById('edit-disk-path').value = vm.diskPath || '';
+    var diskError = vm.hasSnapshots ? 'Disk growth requires a VM without snapshots or branches.' :
+        hostBridge.isMac ? vm.diskResizeAgentError : '';
     disk.disabled = disabled || !!diskError;
     disk.parentElement.title = diskError || '';
+    document.getElementById('edit-disk-hint').textContent = diskError ||
+        (vm.diskResizeAgentError ? 'After increasing the disk, extend the partition inside the guest.' :
+        'Enter the new total capacity to expand the disk.');
     var values = editVmValues();
     var error = disabled ? 'Only fully installed, stopped VMs can be edited.' :
         conflict ? 'These settings changed in another interface. Reopen this editor to review the latest values.' : editVmValidationError(values);
@@ -1482,14 +1487,16 @@ async function saveEditVm() {
     }
 
     if (values.hddGb > vm.hddGb) {
+        var manual = !hostBridge.isMac && !!vm.diskResizeAgentError;
         var result = await showModal(
             'Increase Disk Size?',
-            'Increasing the disk to ' + values.hddGb + ' GB is permanent. You cannot reduce its size afterward.',
+            'Increasing the disk from ' + vm.hddGb + ' to ' + values.hddGb + ' GB is permanent.' +
+                (manual ? ' Your guest agent has not reported support for automatic partition growth. You may need to extend the partition inside the guest to use the extra space.' : ''),
             'Increase Disk Size',
             {
                 cancelText: 'Cancel Disk Size Increase', confirmClass: 'primary',
                 progressText: 'Increasing disk size…',
-                action: function() { return submitVmEdit(draft.id, { field: 'hddGb', value: values.hddGb }); }
+                action: function() { return submitVmEdit(draft.id, { field: 'hddGb', value: values.hddGb, allowManualPartitionGrowth: manual }); }
             }
         );
         if (typeof result === 'string') {
