@@ -20,6 +20,7 @@
 #include <shlwapi.h>
 #include <stdio.h>
 
+#include "../../src/backend_win/windows_install_image.h"
 #include "ubuntu_vhdx.h"
 #include "prefetch_build_deps.h"
 #include "prefetch_wsl_deps.h"
@@ -715,11 +716,9 @@ static int do_to_vhdx(const wchar_t *iso_path_arg, int image_index, int size_gb,
 
     /* ISO mount state */
     HANDLE iso_handle = INVALID_HANDLE_VALUE;
-    wchar_t iso_drive = 0;
-    DWORD cdrom_before = 0;
-    wchar_t iso_root[4];
 
     /* VHDX state */
+    BOOL created_vhdx = FALSE;
     HANDLE vhdx_handle = INVALID_HANDLE_VALUE;
     HANDLE disk_handle = INVALID_HANDLE_VALUE;
     wchar_t phys_path[MAX_PATH];
@@ -754,89 +753,11 @@ static int do_to_vhdx(const wchar_t *iso_path_arg, int image_index, int size_gb,
         build_output_path(vhdx_path, MAX_PATH, iso_path, L".vhdx");
     }
 
-    /* ---- Step 1: Mount the ISO ---- */
-    log_msg(L"Mounting ISO...");
-    {
-        VIRTUAL_STORAGE_TYPE st;
-        OPEN_VIRTUAL_DISK_PARAMETERS op;
-
-        ZeroMemory(&st, sizeof(st));
-        st.DeviceId = VIRTUAL_STORAGE_TYPE_DEVICE_ISO;
-
-        ZeroMemory(&op, sizeof(op));
-        op.Version = OPEN_VIRTUAL_DISK_VERSION_1;
-
-        cdrom_before = snapshot_cdrom_drives();
-
-        result = OpenVirtualDisk(&st, iso_path,
-                                  VIRTUAL_DISK_ACCESS_READ,
-                                  OPEN_VIRTUAL_DISK_FLAG_NONE,
-                                  &op, &iso_handle);
-        if (result != ERROR_SUCCESS) {
-            log_err(L"OpenVirtualDisk(ISO) failed (error %lu)", result);
-            goto cleanup;
-        }
-
-        result = AttachVirtualDisk(iso_handle, NULL,
-                                    ATTACH_VIRTUAL_DISK_FLAG_READ_ONLY,
-                                    0, NULL, NULL);
-        if (result != ERROR_SUCCESS) {
-            log_err(L"AttachVirtualDisk(ISO) failed (error %lu)", result);
-            goto cleanup;
-        }
-
-        /* Wait for drive letter */
-        for (int i = 0; i < 20; i++) {
-            DWORD cdrom_now = snapshot_cdrom_drives();
-            DWORD new_drives = cdrom_now & ~cdrom_before;
-            if (new_drives) {
-                for (int b = 0; b < 26; b++) {
-                    if (new_drives & (1u << b)) {
-                        iso_drive = (wchar_t)(L'A' + b);
-                        break;
-                    }
-                }
-                break;
-            }
-            Sleep(500);
-        }
-        if (!iso_drive) {
-            log_err(L"Mounted ISO but no drive letter appeared");
-            goto cleanup;
-        }
-    }
-    swprintf_s(iso_root, 4, L"%c:\\", iso_drive);
-
-    /* Wait for filesystem to be accessible */
-    {
-        wchar_t label[64];
-        int ready = 0;
-        for (int i = 0; i < 30; i++) {
-            if (GetVolumeInformationW(iso_root, label, 64, NULL, NULL, NULL, NULL, 0)) {
-                ready = 1;
-                break;
-            }
-            Sleep(500);
-        }
-        if (!ready) {
-            log_err(L"ISO volume never became accessible");
-            goto cleanup;
-        }
-    }
-
-    /* ---- Step 2: Find install.wim or install.esd ---- */
-    swprintf_s(wim_path, MAX_PATH, L"%c:\\sources\\install.wim", iso_drive);
-    if (GetFileAttributesW(wim_path) == INVALID_FILE_ATTRIBUTES) {
-        swprintf_s(wim_path, MAX_PATH, L"%c:\\sources\\install.esd", iso_drive);
-        if (GetFileAttributesW(wim_path) == INVALID_FILE_ATTRIBUTES) {
-            log_err(L"Neither install.wim nor install.esd found on ISO");
-            goto cleanup;
-        }
-    }
-    {
-        const wchar_t *wim_name = wcsrchr(wim_path, L'\\');
-        wim_name = wim_name ? wim_name + 1 : wim_path;
-        log_msg(L"Found %s", wim_name);
+    log_msg(L"Opening Windows installation image (index %d)...", image_index);
+    result = open_windows_install_image(iso_path, &iso_handle, wim_path);
+    if (result != ERROR_SUCCESS) {
+        log_err(L"Could not open install.wim or install.esd on the selected ISO (error %lu)", result);
+        goto cleanup;
     }
 
     /* ---- Step 2.5: Detect image language ---- */
@@ -868,6 +789,9 @@ static int do_to_vhdx(const wchar_t *iso_path_arg, int image_index, int size_gb,
                     }
                 }
             }
+        } else {
+            log_err(L"Could not read Windows image index %d from this ISO", image_index);
+            goto cleanup;
         }
         printf("LANG:%s\n", detected_lang);
         fflush(stdout);
@@ -898,6 +822,7 @@ static int do_to_vhdx(const wchar_t *iso_path_arg, int image_index, int size_gb,
             log_err(L"CreateVirtualDisk failed (error %lu)", result);
             goto cleanup;
         }
+        created_vhdx = TRUE;
     }
     /* ---- Step 4: Attach VHDX ---- */
     {
@@ -1204,12 +1129,11 @@ cleanup:
 
     /* Detach and close ISO */
     if (iso_handle != INVALID_HANDLE_VALUE) {
-        DetachVirtualDisk(iso_handle, DETACH_VIRTUAL_DISK_FLAG_NONE, 0);
         CloseHandle(iso_handle);
     }
 
     /* If we failed, delete the partial VHDX */
-    if (exit_code != 0 && vhdx_path[0]) {
+    if (exit_code != 0 && created_vhdx) {
         DeleteFileW(vhdx_path);
     }
 

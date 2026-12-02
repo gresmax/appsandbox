@@ -14,6 +14,8 @@ for vm in c.list():
     print(vm["id"], vm["name"], vm["state"])
 ```
 
+Windows hosts accept an optional positive integer `windowsImageIndex` for `vm_create` and `template_create` from a Windows ISO. It identifies the image in that ISO’s install.wim or install.esd. Omitting it installs image 1. Templates retain their installed edition when cloned.
+
 ## Start AppSandbox
 
 **The regular AppSandbox GUI automatically starts both the API and MCP server.**

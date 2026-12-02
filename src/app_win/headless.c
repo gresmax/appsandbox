@@ -1555,7 +1555,14 @@ static int handle_request(PHTTP_REQUEST req)
             WideCharToMultiByte(CP_UTF8,0,name,-1,nu,sizeof(nu),NULL,NULL);
             {
                 AsbVmId created_id = 0;
-                HRESULT hr = asb_vm_create_with_adapters(&cfg, &extra, &created_id);
+                int image_index = 0;
+                if (api_json_has_key(body, L"windowsImageIndex") &&
+                    (!api_json_get_int(body, L"windowsImageIndex", &image_index) || image_index < 1)) {
+                    SecureZeroMemory(pass, sizeof(pass));
+                    send_err(req->RequestId,400,"Bad Request","invalid_arg","windowsImageIndex must be a positive integer.");
+                    return 0;
+                }
+                HRESULT hr = asb_vm_create_with_image_index(&cfg, &extra, image_index, &created_id);
                 SecureZeroMemory(pass, sizeof(pass));
                 /* create is async + auto-starts; success/failure also via events/alerts */
                 send_hr(req->RequestId,cfg.is_template?"createTemplate":"createVm",nu,created_id,hr);

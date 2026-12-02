@@ -101,6 +101,43 @@ if (hostBridge.isMac) {
     });
 }
 
+var editionPath = '';
+var editionRequest = 0;
+var editionTimer;
+
+function refreshWindowsEditions() {
+    var path = !hostBridge.isMac && document.getElementById('os-type').value === 'windows11' &&
+        !document.getElementById('template-select').value ? document.getElementById('image-path').value.trim() : '';
+    if (path === editionPath) return;
+    editionPath = path;
+    var requestId = ++editionRequest;
+    clearTimeout(editionTimer);
+    var picker = document.getElementById('windows-edition');
+    picker.parentElement.hidden = !path;
+    document.getElementById('windows-edition-label').hidden = !path;
+    picker.disabled = true;
+    picker.replaceChildren(new Option('Reading editions from ISO…', ''));
+    if (path) editionTimer = setTimeout(function() {
+        sendCmd('getWindowsEditions', { path: path, requestId: requestId });
+    }, 350);
+}
+
+function onWindowsEditions(msg) {
+    if (msg.requestId !== editionRequest || !editionPath) return;
+    var picker = document.getElementById('windows-edition');
+    var catalogue = new DOMParser().parseFromString((msg.xml || '').trim(), 'application/xml');
+    picker.replaceChildren();
+    catalogue.querySelectorAll('WIM > IMAGE').forEach(function(image) {
+        var index = Number(image.getAttribute('INDEX'));
+        if (!Number.isInteger(index) || index < 1) return;
+        var name = image.querySelector('DISPLAYNAME') || image.querySelector('NAME');
+        picker.add(new Option(name && name.textContent.trim() || 'Image ' + index, String(index)));
+    });
+    picker.disabled = !picker.options.length;
+    if (picker.disabled) picker.add(new Option('Cannot read editions. Check the Windows ISO path.', ''));
+    updateCreateButtons();
+}
+
 function applyOsTypeUI() {
     var modal = document.getElementById('create-vm-overlay');
     var osType = document.getElementById('os-type').value;
@@ -156,6 +193,7 @@ window.onHostMessage = function(msg) {
         case 'snapListChanged': break;
         case 'log':           appendLog(msg.message); break;
         case 'hostInfo':      updateHostInfo(msg); break;
+        case 'windowsEditions': onWindowsEditions(msg); break;
         case 'browseResult':  onBrowseResult(msg.path); break;
         case 'diskDirectoryBrowseResult': onDiskDirectoryBrowseResult(msg.path); break;
         case 'diskSpace':     onDiskSpace(msg); break;
@@ -647,10 +685,13 @@ function createValidationError(isTemplate) {
         document.getElementById('template-select').value !== '';
     if (osType !== 'macos27' && !hasImage && (isTemplate || !hasTemplate))
         return 'Select an OS image or an available template.';
+    if (editionPath && !document.getElementById('windows-edition').value)
+        return 'Select a Windows edition from a readable installation ISO.';
     return null;
 }
 
 function updateCreateButtons() {
+    refreshWindowsEditions();
     document.getElementById('btn-create').disabled = !!createValidationError(false);
     document.getElementById('btn-create-template').disabled = !!createValidationError(true);
 }
@@ -749,6 +790,7 @@ function gatherConfig() {
         name:        document.getElementById('vm-name').value.trim(),
         osType:      osType,
         imagePath:   imagePath,
+        windowsImageIndex: editionPath ? Number(document.getElementById('windows-edition').value) : undefined,
         diskDirectory: document.getElementById('disk-directory').value.trim() ===
             (lastHostInfo && lastHostInfo.defaultDiskDirectory) ? '' :
             document.getElementById('disk-directory').value.trim(),

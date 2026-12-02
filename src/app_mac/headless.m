@@ -1126,6 +1126,7 @@ static int handle_request(int fd, HttpReq *r) {
             NSString *diskDirectory = b[@"diskDirectory"] ?: @"";
             NSString *user = b[@"adminUser"];
             NSString *pass = b[@"adminPass"];
+            if (b[@"windowsImageIndex"]) { send_501(fd, @"Windows edition selection"); return 0; }
             int ram = [b[@"ramMb"] intValue], hdd = [b[@"hddGb"] intValue];
             int cpu = [b[@"cpuCores"] intValue], gpu = [b[@"gpuMode"] intValue];
             int net = b[@"networkMode"] ? [b[@"networkMode"] intValue] : ASB_API_DEFAULT_NETWORK_MODE;

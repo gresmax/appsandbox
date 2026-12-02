@@ -1568,6 +1568,7 @@ typedef struct {
     wchar_t  language[32];
     wchar_t  input_locale[128];
     BOOL     vhdx_created;
+    int windows_image_index;
     TemplateCopy *template_copy;
 } VhdxCreateArgs;
 
@@ -1699,8 +1700,8 @@ static DWORD WINAPI vhdx_create_thread(LPVOID param)
 
     /* Build iso-patch command line */
     swprintf_s(cmdline, 2048,
-        L"\"%s\\iso-patch.exe\" --to-vhdx \"%s\" 1 %lu --output \"%s\" --stage \"%s\"",
-        exe_dir, args->config.image_path, args->config.hdd_gb,
+        L"\"%s\\iso-patch.exe\" --to-vhdx \"%s\" %d %lu --output \"%s\" --stage \"%s\"",
+        exe_dir, args->config.image_path, args->windows_image_index, args->config.hdd_gb,
         args->config.vhdx_path, manifest);
 
     /* Create pipe */
@@ -3560,6 +3561,11 @@ ASB_API HRESULT asb_vm_create_with_id(const AsbVmConfig *config, AsbVmId *create
 
 ASB_API HRESULT asb_vm_create_with_adapters(const AsbVmConfig *config, const AsbSwitchList *extra, AsbVmId *created_id)
 {
+    return asb_vm_create_with_image_index(config, extra, 0, created_id);
+}
+
+ASB_API HRESULT asb_vm_create_with_image_index(const AsbVmConfig *config, const AsbSwitchList *extra, int image_index, AsbVmId *created_id)
+{
     if (created_id) *created_id = 0;
     if (g_config_load_failed) return E_FAIL;
     VmConfig cfg;
@@ -3597,6 +3603,8 @@ ASB_API HRESULT asb_vm_create_with_adapters(const AsbVmConfig *config, const Asb
         selected.template_name=g_templates[index].name;
     }
 
+    if (image_index < 0 || (image_index && (selected.template_id || _wcsicmp(selected.os_type, L"Windows"))))
+        return E_INVALIDARG;
     if (extra && !valid_extra_switches(extra)) return E_INVALIDARG;
     hr = validate_network_selection(config->net_adapter);
     if (FAILED(hr)) {
@@ -3864,6 +3872,7 @@ ASB_API HRESULT asb_vm_create_with_adapters(const AsbVmConfig *config, const Asb
                 hr = E_OUTOFMEMORY;
                 goto build_failed;
             }
+            args->windows_image_index = image_index ? image_index : 1;
             memcpy(&args->config, &cfg, sizeof(VmConfig));
             SecureZeroMemory(cfg.admin_pass, sizeof(cfg.admin_pass));
             args->vm_unique_id = inst->unique_id;

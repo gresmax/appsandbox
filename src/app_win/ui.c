@@ -7,6 +7,7 @@
 
 #include "ui.h"
 #include "asb_core.h"
+#include "windows_install_image.h"
 #include "asb_events.h"
 #include "agent_version.h"
 #include "api_contract.h"
@@ -70,7 +71,7 @@ static int g_command_depth;
 #define WM_SHOW_ALERT          (WM_APP + 15)
 #define WM_VM_SHUTDOWN_TIMEOUT (WM_APP + 9)
 #define WM_PREREQ_DONE        (WM_APP + 17)
-#define WM_DISK_SPACE         (WM_APP + 19)
+#define WM_WEB_RESPONSE         (WM_APP + 19)
 
 /* Tray */
 #define TRAY_CMD_SHOW          1
@@ -237,9 +238,67 @@ static void send_disk_space(const wchar_t *json, BOOL query)
     jb_int(&jb, L"freeGb", free_gb);
     jb_object_end(&jb);
     /* WebView2 is apartment-bound; deliver the response on the UI thread. */
-    if (!PostMessageW(g_hwnd_main, WM_DISK_SPACE, 0, (LPARAM)response))
+    if (!PostMessageW(g_hwnd_main, WM_WEB_RESPONSE, 0, (LPARAM)response))
         HeapFree(GetProcessHeap(), 0, response);
     HeapFree(GetProcessHeap(), 0, path);
+}
+
+/* The system Imaging API returns the WIM catalogue as UTF-16 XML. Load it
+ * from System32 so edition discovery needs no ADK import library. */
+static DWORD WINAPI windows_editions_thread(LPVOID param)
+{
+    wchar_t *request = param, path[MAX_PATH], image[MAX_PATH];
+    HANDLE mount = INVALID_HANDLE_VALUE, wim = NULL;
+    HMODULE library = NULL;
+    void *metadata = NULL;
+    DWORD bytes = 0;
+    int id = 0;
+    json_get_int(request, L"requestId", &id);
+    if (json_get_string(request, L"path", path, MAX_PATH) &&
+        open_windows_install_image(path, &mount, image) == ERROR_SUCCESS)
+        library = LoadLibraryExW(L"wimgapi.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if (library) {
+        typedef HANDLE (WINAPI *OpenWim)(PCWSTR, DWORD, DWORD, DWORD, DWORD, PDWORD);
+        typedef BOOL (WINAPI *ReadInfo)(HANDLE, PVOID *, PDWORD);
+        typedef BOOL (WINAPI *CloseWim)(HANDLE);
+        OpenWim open = (OpenWim)GetProcAddress(library, "WIMCreateFile");
+        ReadInfo read = (ReadInfo)GetProcAddress(library, "WIMGetImageInformation");
+        CloseWim close = (CloseWim)GetProcAddress(library, "WIMCloseHandle");
+        if (open && read && close && (wim = open(image, 0, OPEN_EXISTING, 0, 0, NULL))) {
+            if (!read(wim, &metadata, &bytes)) bytes = 0;
+            close(wim);
+        }
+        FreeLibrary(library);
+    }
+    if (mount != INVALID_HANDLE_VALUE && mount != NULL) CloseHandle(mount);
+    /* Reserve space for JSON escaping and ensure the XML has a terminator. */
+    size_t chars = bytes / sizeof(wchar_t);
+    wchar_t *xml = NULL;
+    if (metadata && chars && chars <= 1024 * 1024 && bytes % sizeof(wchar_t) == 0) {
+        xml = malloc((chars + 1) * sizeof(wchar_t));
+        if (xml) {
+            memcpy(xml, metadata, bytes);
+            xml[chars] = 0;
+        }
+    }
+    if (!xml) chars = 0;
+    size_t cap = chars * 6 + 128;
+    wchar_t *response = HeapAlloc(GetProcessHeap(), 0, cap * sizeof(wchar_t));
+    if (response) {
+        JsonBuilder jb;
+        jb_init(&jb, response, cap);
+        jb_object_begin(&jb);
+        jb_string(&jb, L"type", L"windowsEditions");
+        jb_int(&jb, L"requestId", id);
+        jb_string(&jb, L"xml", chars ? xml : L"");
+        jb_object_end(&jb);
+        if (!PostMessageW(g_hwnd_main, WM_WEB_RESPONSE, 0, (LPARAM)response))
+            HeapFree(GetProcessHeap(), 0, response);
+    }
+    free(xml);
+    if (metadata) LocalFree(metadata);
+    free(request);
+    return 0;
 }
 
 static DWORD WINAPI disk_space_thread(LPVOID param)
@@ -1202,7 +1261,9 @@ static void handle_webview2_message(const wchar_t *json)
                 return;
             }
         }
-        asb_vm_create_with_adapters(&cfg, &extra, NULL);
+        int image_index = 0;
+        json_get_int(json, L"windowsImageIndex", &image_index);
+        asb_vm_create_with_image_index(&cfg, &extra, image_index, NULL);
         SecureZeroMemory(pass_buf, sizeof(pass_buf));
         send_vm_list();
     } else if (wcscmp(action, L"startVm") == 0) {
@@ -1420,6 +1481,18 @@ static void handle_webview2_message(const wchar_t *json)
                 webview2_post(json_buf);
             }
             CoTaskMemFree(selection);
+        }
+    } else if (wcscmp(action, L"getWindowsEditions") == 0) {
+        wchar_t *copy = _wcsdup(json);
+        HANDLE thread = copy ? CreateThread(NULL, 0, windows_editions_thread, copy, 0, NULL) : NULL;
+        if (thread) CloseHandle(thread);
+        else {
+            int id = 0;
+            wchar_t reply[128];
+            free(copy);
+            json_get_int(json, L"requestId", &id);
+            swprintf_s(reply, ARRAYSIZE(reply), L"{\"type\":\"windowsEditions\",\"requestId\":%d}", id);
+            webview2_post(reply);
         }
     } else if (wcscmp(action, L"browseImage") == 0) {
         OPENFILENAMEW ofn;
@@ -1772,7 +1845,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
 
-    case WM_DISK_SPACE:
+    case WM_WEB_RESPONSE:
     {
         wchar_t *response = (wchar_t *)lp;
         if (response) {
