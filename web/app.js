@@ -1383,6 +1383,7 @@ function openEditVmModal(idx) {
 
 function loadVmSettings(vm) {
     editVmState.initial = Object.assign({}, vm);
+    document.getElementById('edit-open-display').checked = vm.openDisplayOnStart;
     editVmState.netAdapter = vm.netAdapter || '';
     document.getElementById('edit-ram-size').value = vm.ramMb;
     document.getElementById('edit-ram-size').min = 4096;
@@ -1419,6 +1420,7 @@ function editVmValues() {
         hddGb: document.getElementById('edit-hdd-size').valueAsNumber
     };
     if (!hostBridge.isMac) {
+        values.openDisplayOnStart = document.getElementById('edit-open-display').checked;
         Object.assign(values, selectedGpu('edit-gpu-mode'));
         values.networkMode = Number(document.getElementById('edit-net-mode').value);
         values.netAdapter = editVmState.netAdapter;
@@ -1462,6 +1464,7 @@ function updateEditVmModal() {
     var disk = document.getElementById('edit-hdd-size');
     disk.min = vm.hddGb;
     if (!hostBridge.isMac) {
+        fields.openDisplayOnStart = 'edit-open-display';
         fields.networkMode = 'edit-net-mode';
         if (vm.netAdapter !== editVmState.initial.netAdapter) {
             if (values.netAdapter === (editVmState.initial.netAdapter || '')) {
@@ -1477,7 +1480,9 @@ function updateEditVmModal() {
             conflict = true;
             return;
         }
-        document.getElementById(fields[field]).value = vm[field];
+        var input = document.getElementById(fields[field]);
+        if (input.type === 'checkbox') input.checked = vm[field];
+        else input.value = vm[field];
         editVmState.initial[field] = vm[field];
     });
     updateNetworkSelector('edit-');
@@ -1537,7 +1542,7 @@ async function saveEditVm() {
             netAdapter: values.networkMode === 2 ? netAdapter : undefined
         });
     }
-    ['ramMb', 'cpuCores'].forEach(function(field) {
+    ['ramMb', 'cpuCores', 'openDisplayOnStart'].forEach(function(field) {
         if (values[field] !== draft.initial[field] && values[field] !== vm[field])
             edits.push({ field: field, value: String(values[field]) });
     });

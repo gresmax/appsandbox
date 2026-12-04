@@ -291,7 +291,7 @@ static int append_vm_json(char *out, int cap, int pos, VmInstance *v)
         ",\"state\":\"%s\",\"running\":%s,\"agentOnline\":%s,\"installComplete\":%s,"
         "\"building\":%s,\"progress\":%d,\"sshState\":%d,\"sshPort\":%lu,"
         "\"ramMb\":%lu,\"hddGb\":%lu,\"cpuCores\":%lu,\"gpuMode\":%d,\"networkMode\":%d,"
-        "\"displayOpen\":%s,\"gpuId\":",
+        "\"openDisplayOnStart\":%s,\"displayOpen\":%s,\"gpuId\":",
         derive_state(v),
         v->running ? "true" : "false", v->agent_online ? "true" : "false",
         v->install_complete ? "true" : "false", v->building_vhdx ? "true" : "false",
@@ -300,7 +300,7 @@ static int append_vm_json(char *out, int cap, int pos, VmInstance *v)
         (unsigned long)v->ssh_port,
         (unsigned long)v->ram_mb, (unsigned long)v->hdd_gb, (unsigned long)v->cpu_cores,
         v->gpu_mode, v->network_mode,
-        display_is_open(v->unique_id) ? "true" : "false");
+        v->start_without_display ? "false" : "true", display_is_open(v->unique_id) ? "true" : "false");
     pos = append_wstr(out, cap, pos, v->gpu_id);
     pos += sprintf_s(out + pos, cap - pos, ",\"gpuName\":");
     pos = append_wstr(out, cap, pos, v->gpu_name);
@@ -1682,6 +1682,12 @@ static int handle_request(PHTTP_REQUEST req)
                     !api_json_get_string(body, L"netAdapter", adapter, ARRAYSIZE(adapter)))) {
                     send_err(req->RequestId,400,"Bad Request","invalid_arg","netAdapter requires External networking and a string of at most 255 UTF-16 code units.");return 0;
                 }
+                BOOL open_on_start = TRUE;
+                BOOL has_open_on_start = api_json_has_key(body, L"openDisplayOnStart");
+                if (has_open_on_start && !api_json_get_bool(body, L"openDisplayOnStart", &open_on_start)) {
+                    send_err(req->RequestId,400,"Bad Request","invalid_arg","openDisplayOnStart must be a boolean.");
+                    return 0;
+                }
                 if (hdd_gb) {
                     hr = asb_vm_set_disk_size(vm, (DWORD)hdd_gb);
                     if (hr == E_INVALIDARG) {
@@ -1709,6 +1715,8 @@ static int handle_request(PHTTP_REQUEST req)
                     hr = asb_vm_set_ram(vm, (DWORD)iv);
                 if (SUCCEEDED(hr) && api_json_get_int(body, L"cpuCores", &iv))
                     hr = asb_vm_set_cpu(vm, (DWORD)iv);
+                if (SUCCEEDED(hr) && has_open_on_start)
+                    hr = asb_vm_set_open_display_on_start(vm, open_on_start);
                 if (SUCCEEDED(hr) && has_gpu)
                     hr = asb_vm_set_gpu_selection(vm, gpu_mode, gpu_id);
                 if (SUCCEEDED(hr)) {
@@ -1740,8 +1748,8 @@ static int handle_request(PHTTP_REQUEST req)
             api_json_get_string(body, L"branchName", bname, 128);
             HRESULT hr = asb_vm_start(vm, si, bi, bname[0] ? bname : NULL);
             BOOL open_display;
-            if (SUCCEEDED(hr) && api_json_get_bool(body, L"openDisplay", &open_display) && !open_display)
-                asb_vm_set_display_suppressed(vm, TRUE);
+            if (hr == S_OK && api_json_get_bool(body, L"openDisplay", &open_display))
+                asb_vm_set_display_suppressed(vm, !open_display);
             send_hr(req->RequestId, "start", nu, vm_id, hr);
             return 0;
         }

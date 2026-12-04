@@ -105,6 +105,10 @@ On a Windows host, choose a Windows installation ISO in **New Sandbox**, then se
 
 When creating a VM or editing a stopped VM, choose its primary network under **Network**. Under **Additional adapters**, select **Add adapter** and choose an existing Hyper-V switch for each extra NIC. For example, use NAT for the primary adapter and a private switch for a second adapter that connects to another VM. You can add up to seven switch adapters. An internal or private switch without a DHCP server may require guest IP configuration.
 
+## Start a VM with the viewer closed on Windows
+
+With the VM stopped, open its settings (pencil), clear **Open display window on startup**, and save. Use the monitor icon in the VM row to open the viewer whenever you need it. Existing VMs default to opening the viewer.
+
 ## Expand an existing VM disk on Windows
 
 You can open the settings button (pencil icon) while a VM is running to inspect its configuration, including its disk file. Shut down the VM to edit those settings.

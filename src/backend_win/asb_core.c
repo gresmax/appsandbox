@@ -794,6 +794,8 @@ static BOOL save_vm_list(void)
             fwprintf(f, L"NatIp=%S\n", VM_AT(i).nat_ip);
         if (VM_AT(i).is_template)
             fwprintf(f, L"IsTemplate=1\n");
+        if (VM_AT(i).start_without_display)
+            fwprintf(f, L"StartWithoutDisplay=1\n");
         if (VM_AT(i).test_mode)
             fwprintf(f, L"TestMode=1\n");
         if (VM_AT(i).admin_user[0])
@@ -990,6 +992,8 @@ static void load_vm_list(void)
             WideCharToMultiByte(CP_UTF8, 0, line + 6, -1, vm->nat_ip, sizeof(vm->nat_ip), NULL, NULL);
         else if (wcsncmp(line, L"IsTemplate=", 11) == 0)
             vm->is_template = (_wtoi(line + 11) != 0);
+        else if (wcsncmp(line, L"StartWithoutDisplay=", 20) == 0)
+            vm->start_without_display = (_wtoi(line + 20) != 0);
         else if (wcsncmp(line, L"TestMode=", 9) == 0)
             vm->test_mode = (_wtoi(line + 9) != 0);
         else if (wcsncmp(line, L"AdminUser=", 10) == 0)
@@ -4138,7 +4142,7 @@ ASB_API HRESULT asb_vm_start(AsbVm vm, int snap_idx, int branch_idx,
     SnapshotTree *tree = &SNAP_AT(idx);
 
     if (inst->running) { asb_log(L"VM \"%s\" is already running.", inst->name); return S_FALSE; }
-    inst->display_suppressed = FALSE;
+    inst->display_suppressed = inst->start_without_display;
     if (resolve_vm_gpu_selection(inst)) save_vm_list();
     if (inst->network_mode != NET_NONE || inst->extra_switches.count) {
         HRESULT hr = ensure_vm_mac_address(inst);
@@ -4580,6 +4584,22 @@ ASB_API HRESULT asb_vm_set_ram(AsbVm vm, DWORD ram_mb)
         return E_FAIL;
     }
     notify_state(vm, VM_AT(idx).running, g_state_ud);
+    return S_OK;
+}
+
+ASB_API HRESULT asb_vm_set_open_display_on_start(AsbVm vm, BOOL open)
+{
+    int idx = vm_index_of(vm);
+    if (idx < 0) return E_INVALIDARG;
+    VmInstance *inst = &VM_AT(idx);
+    if (!vm_config_editable(inst)) return E_ACCESSDENIED;
+    BOOL previous = inst->start_without_display;
+    inst->start_without_display = !open;
+    if (!save_vm_list()) {
+        inst->start_without_display = previous;
+        return E_FAIL;
+    }
+    notify_state(vm, inst->running, g_state_ud);
     return S_OK;
 }
 

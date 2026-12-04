@@ -403,6 +403,7 @@ static void build_vm_json(JsonBuilder *jb, int i)
     jb_string(jb, L"diskResizeAgentError", v->disk_resize_supported ? L"" : L"" ASB_DISK_GROW_AGENT_ERROR);
     jb_int(jb, L"ramMb", (int)v->ram_mb);
     jb_int(jb, L"hddGb", (int)v->hdd_gb);
+    jb_bool(jb, L"openDisplayOnStart", !v->start_without_display);
     jb_int(jb, L"cpuCores", (int)v->cpu_cores);
     jb_int(jb, L"gpuMode", v->gpu_mode);
     jb_string(jb, L"gpuId", v->gpu_id);
@@ -1417,6 +1418,10 @@ static void handle_webview2_message(const wchar_t *json)
                 }
                 else if (wcscmp(field, L"name") == 0) hr = asb_vm_set_name(vm, value);
                 else if (wcscmp(field, L"ramMb") == 0) hr = asb_vm_set_ram(vm, (DWORD)_wtoi(value));
+                else if (wcscmp(field, L"openDisplayOnStart") == 0) {
+                    if (!wcscmp(value, L"true") || !wcscmp(value, L"false"))
+                        hr = asb_vm_set_open_display_on_start(vm, !wcscmp(value, L"true"));
+                }
                 else if (wcscmp(field, L"cpuCores") == 0) hr = asb_vm_set_cpu(vm, (DWORD)_wtoi(value));
                 else if (wcscmp(field, L"gpuMode") == 0) {
                     wchar_t gpu_id[512] = {0};

@@ -357,6 +357,8 @@ window is closed. Opening the window requires a ready guest display and a
 host session that can show windows. If AppSandbox itself runs in a
 non-interactive session, `open_display` returns `409 no_display`.
 
+On Windows, `vm_edit` accepts `openDisplayOnStart` for a stopped VM. Starts use this saved preference by default. An explicit `openDisplay` value overrides it for one boot.
+
 Use `start(name, open_display=False)` in Python, or `openDisplay: false` with
 HTTP/MCP, to start without automatically opening the viewer. Closing the
 viewer does not stop the VM or finish an agent's input task.

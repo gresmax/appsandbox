@@ -119,6 +119,7 @@ typedef struct {
     BOOL        state_save_pending;
     AsbSwitchList extra_switches;
     AsbSwitchEndpoint extra_endpoints[ASB_MAX_EXTRA_ADAPTERS];
+    BOOL        start_without_display;
 } VmInstance;
 
 /* Initialize HCS - loads computecore.dll dynamically.
