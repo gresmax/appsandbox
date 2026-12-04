@@ -107,7 +107,7 @@ When creating a VM or editing a stopped VM, choose its primary network under **N
 
 ## Start a VM with the viewer closed on Windows
 
-With the VM stopped, open its settings (pencil), clear **Open display window on startup**, and save. Use the monitor icon in the VM row to open the viewer whenever you need it. Existing VMs default to opening the viewer.
+New Windows VMs created with **Test Mode** selected start with the viewer closed, including during installation. To change the startup behavior, stop the VM, open its settings (pencil), set **Open display window on startup** to your preference, and save. Use the monitor icon in the VM row to open the viewer at any time while the VM is running.
 
 ## Expand an existing VM disk on Windows
 

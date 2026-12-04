@@ -3776,6 +3776,8 @@ ASB_API HRESULT asb_vm_create_with_image_index(const AsbVmConfig *config, const 
 
     inst = &VM_AT(g_vm_count);
     ZeroMemory(inst, sizeof(VmInstance));
+    inst->start_without_display = cfg.test_mode && _wcsicmp(cfg.os_type, L"Windows") == 0;
+    inst->display_suppressed = inst->start_without_display;
     do { inst->unique_id = asb_vm_id_new(); }
     while (inst->unique_id && asb_find_vm_by_id(inst->unique_id));
     if (!inst->unique_id) return E_FAIL;
