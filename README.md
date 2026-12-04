@@ -117,7 +117,7 @@ Start the VM to let a compatible guest agent extend the system partition. If the
 
 For a locally test-signed build, select **Test Mode** when creating the Windows VM so it can load the bundled virtual display driver.
 
-With the custom display driver installed in a Windows guest, open **Settings → System → Display → Advanced display**. Select the App Sandbox virtual display and choose **50 Hz**, **60 Hz**, **120 Hz**, or **144 Hz**. Turn off **Match window size** in the viewer's title-bar menu to use these fixed modes. New guests start at 60 Hz. The frame rate visible on the host also depends on the physical monitor and rendering performance.
+With the custom display driver installed in a Windows guest, open **Settings → System → Display → Advanced display**. Select the App Sandbox virtual display and choose **50 Hz**, **60 Hz**, **120 Hz**, or **144 Hz**. Turn off **Match window size** in the viewer's title-bar menu to use these fixed modes. New guests start at 60 Hz. The guest display helper remembers the fixed refresh rate and reapplies it after startup when the driver offers it at the active resolution. Existing VMs can receive this fix by updating the guest agent and display helper. This update uses the installed driver and works with Test Mode off. The frame rate visible on the host also depends on the physical monitor and rendering performance.
 
 # Tips:
 The default username is `user` and the default password is `test123`

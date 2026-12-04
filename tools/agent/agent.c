@@ -1708,7 +1708,7 @@ static void ensure_display_monitor(void)
     DWORD session_id;
 
     AcquireSRWLockExclusive(&g_display_lock);
-    if (!g_display_monitor_enabled || WaitForSingleObject(g_stop_event, 0) == WAIT_OBJECT_0) goto done;
+    if (WaitForSingleObject(g_stop_event, 0) == WAIT_OBJECT_0) goto done;
     session_id = WTSGetActiveConsoleSessionId();
     if (g_display_process && g_display_session == session_id &&
         WaitForSingleObject(g_display_process, 0) != WAIT_OBJECT_0) goto done;
@@ -1777,11 +1777,11 @@ static DWORD set_display_monitor_enabled(BOOL enabled)
         asb_display_settings_save(enabled) : ERROR_NOT_SUPPORTED;
     if (result == ERROR_SUCCESS) {
         g_display_monitor_enabled = enabled != FALSE;
-        if (!g_display_monitor_enabled) close_display_helper();
+        close_display_helper(); /* Reload the topology policy in the session helper. */
     }
     ReleaseSRWLockExclusive(&g_display_lock);
-    if (result == ERROR_SUCCESS && enabled) {
-        ensure_vdd_running();
+    if (result == ERROR_SUCCESS) {
+        if (enabled) ensure_vdd_running();
         ensure_display_monitor();
     }
     return (DWORD)result;

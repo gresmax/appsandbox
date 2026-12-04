@@ -3,6 +3,7 @@
 #include <wtsapi32.h>
 #include <stdlib.h>
 #include <errno.h>
+#include "display_settings.h"
 
 #pragma comment(lib, "wtsapi32.lib")
 
@@ -20,7 +21,86 @@ static BOOL is_appsandbox_display(const DISPLAYCONFIG_PATH_INFO *path)
         !_wcsicmp(target.monitorFriendlyDeviceName, L"AppSandboxVDD");
 }
 
-static int disable_extra_displays(void)
+/* The GPU-backed modes can appear after the startup topology has already
+ * selected 60 Hz. Keep the fixed-mode preference in the guest and apply it
+ * only when this virtual display advertises it at the current resolution. */
+typedef struct {
+    WCHAR source[CCHDEVICENAME];
+    DWORD width, height, rate;
+    DWORD preferred;
+    BOOL fixed;
+} RefreshState;
+
+static const WCHAR display_key[] = L"SOFTWARE\\AppSandbox\\Display";
+
+static void update_refresh(RefreshState *state, const DISPLAYCONFIG_PATH_INFO *path)
+{
+    DISPLAYCONFIG_SOURCE_DEVICE_NAME source = {0};
+    source.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+    source.header.size = sizeof(source);
+    source.header.adapterId = path->sourceInfo.adapterId;
+    source.header.id = path->sourceInfo.id;
+    if (DisplayConfigGetDeviceInfo(&source.header) != ERROR_SUCCESS) return;
+    const WCHAR *name = source.viewGdiDeviceName;
+    DEVMODEW current = {0};
+    current.dmSize = sizeof(current);
+    if (!EnumDisplaySettingsW(name, ENUM_CURRENT_SETTINGS, &current) || current.dmDisplayFrequency <= 1) return;
+    BOOL same_source = !wcscmp(state->source, name);
+    if (state->fixed && same_source && state->width == current.dmPelsWidth &&
+        state->height == current.dmPelsHeight && state->rate == current.dmDisplayFrequency) return;
+
+    BOOL multiple_rates = FALSE, supported = FALSE;
+    DEVMODEW candidate = {0};
+    candidate.dmSize = sizeof(candidate);
+    for (DWORD i = 0; EnumDisplaySettingsW(name, i, &candidate); ++i) {
+        if (candidate.dmPelsWidth != current.dmPelsWidth || candidate.dmPelsHeight != current.dmPelsHeight ||
+            candidate.dmBitsPerPel != current.dmBitsPerPel || candidate.dmDisplayFrequency <= 1) continue;
+        if (candidate.dmDisplayFrequency != current.dmDisplayFrequency) multiple_rates = TRUE;
+        if (candidate.dmDisplayFrequency == state->preferred) supported = TRUE;
+    }
+    if (!multiple_rates) {
+        state->fixed = FALSE; /* Match-window or single-rate display. */
+        return;
+    }
+    if ((!state->fixed || !same_source) && state->preferred &&
+        current.dmDisplayFrequency != state->preferred) {
+        if (!supported) return;
+        current.dmDisplayFrequency = state->preferred;
+        current.dmFields = DM_DISPLAYFREQUENCY;
+        if (ChangeDisplaySettingsExW(name, &current, NULL, CDS_UPDATEREGISTRY, NULL) != DISP_CHANGE_SUCCESSFUL)
+            return;
+    }
+    if (state->preferred != current.dmDisplayFrequency &&
+        RegSetKeyValueW(HKEY_LOCAL_MACHINE, display_key, L"FixedRefreshHz", REG_DWORD,
+                        &current.dmDisplayFrequency, sizeof(DWORD)) == ERROR_SUCCESS)
+        state->preferred = current.dmDisplayFrequency;
+    wcscpy_s(state->source, ARRAYSIZE(state->source), name);
+    state->width = current.dmPelsWidth;
+    state->height = current.dmPelsHeight;
+    state->rate = current.dmDisplayFrequency;
+    state->fixed = TRUE;
+}
+
+/* QueryDisplayConfig returns one path per target. A cloned source drives
+ * more than one monitor, so changing its frequency would affect both. */
+static void refresh_active_display(RefreshState *state, const DISPLAYCONFIG_PATH_INFO *paths, UINT32 count)
+{
+    for (UINT32 i = 0; i < count; ++i) {
+        if (!is_appsandbox_display(&paths[i])) continue;
+        for (UINT32 j = 0; j < count; ++j) {
+            if (i != j && paths[i].sourceInfo.id == paths[j].sourceInfo.id &&
+                !memcmp(&paths[i].sourceInfo.adapterId, &paths[j].sourceInfo.adapterId, sizeof(LUID))) {
+                state->fixed = FALSE;
+                return;
+            }
+        }
+        update_refresh(state, &paths[i]);
+        return;
+    }
+    state->fixed = FALSE;
+}
+
+static int update_displays(RefreshState *refresh, BOOL disable_extra)
 {
     HDESK original_desktop = GetThreadDesktop(GetCurrentThreadId());
     HDESK input_desktop = OpenInputDesktop(0, FALSE, GENERIC_ALL);
@@ -34,12 +114,13 @@ static int disable_extra_displays(void)
         goto done;
     }
 
+    UINT32 query = disable_extra ? QDC_ALL_PATHS : QDC_ONLY_ACTIVE_PATHS;
     for (int attempt = 0; attempt < 3; attempt++) {
         free(paths);
         free(modes);
         paths = NULL;
         modes = NULL;
-        result = GetDisplayConfigBufferSizes(QDC_ALL_PATHS, &path_count, &mode_count);
+        result = GetDisplayConfigBufferSizes(query, &path_count, &mode_count);
         if (result != ERROR_SUCCESS || !path_count) break;
         paths = calloc(path_count, sizeof(*paths));
         modes = calloc(mode_count ? mode_count : 1, sizeof(*modes));
@@ -47,12 +128,16 @@ static int disable_extra_displays(void)
             result = ERROR_NOT_ENOUGH_MEMORY;
             break;
         }
-        result = QueryDisplayConfig(QDC_ALL_PATHS, &path_count, paths,
+        result = QueryDisplayConfig(query, &path_count, paths,
                                     &mode_count, modes, NULL);
         if (result != ERROR_INSUFFICIENT_BUFFER) break;
     }
 
     if (result == ERROR_SUCCESS && paths && modes) {
+        if (!disable_extra) {
+            refresh_active_display(refresh, paths, path_count);
+            goto done;
+        }
         UINT32 kept = 0, active = 0;
         BOOL activate = FALSE;
         for (UINT32 i = 0; i < path_count; i++) {
@@ -113,8 +198,18 @@ static DWORD WINAPI display_worker(LPVOID parameter)
 {
     HWND window = (HWND)parameter;
     HANDLE events[] = {g_display_stop, g_display_changed};
-    while (WaitForMultipleObjects(ARRAYSIZE(events), events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1) {
-        DWORD result = (DWORD)disable_extra_displays();
+    RefreshState refresh = {0};
+    DWORD size = sizeof(refresh.preferred);
+    RegGetValueW(HKEY_LOCAL_MACHINE, display_key, L"FixedRefreshHz", RRF_RT_REG_DWORD,
+                 NULL, &refresh.preferred, &size);
+    BOOL disable_extra = asb_display_settings_enabled();
+    for (;;) {
+        /* Frequency-only changes do not always broadcast WM_DISPLAYCHANGE. */
+        DWORD wait = WaitForMultipleObjects(ARRAYSIZE(events), events, FALSE, 2000);
+        if (wait != WAIT_TIMEOUT && wait != WAIT_OBJECT_0 + 1) break;
+        DWORD result = ERROR_SUCCESS;
+        if (disable_extra && wait != WAIT_TIMEOUT) result = (DWORD)update_displays(&refresh, TRUE);
+        if (result == ERROR_SUCCESS) result = (DWORD)update_displays(&refresh, FALSE);
         if (result != ERROR_SUCCESS) {
             PostMessageW(window, WM_CLOSE, 0, 0);
             return result;
