@@ -13,6 +13,7 @@
 #include "api_contract.h"
 #include "api_json.h"
 #include "headless_vm.h"
+#include "../core/file_transfer.h"
 #include "hcs_vm.h"
 #include "gpu_enum.h"
 #include "cuda_update.h"
@@ -1196,6 +1197,7 @@ static void asb_hcs_state_changed(VmInstance *instance, DWORD event)
                (snapshot/branch revert), so "deployed" is only valid per boot.
                The guest-side write is idempotent. */
             instance->ssh_key_deployed = FALSE;
+            asb_file_forget(instance->unique_id);
             asb_headless_forget(instance->unique_id);
             hcs_stop_monitor(instance);
             vm_ssh_proxy_stop(instance);
@@ -1937,6 +1939,7 @@ done:
                     inst->handle = heap_inst->handle;
                     inst->runtime_id = heap_inst->runtime_id;
                     inst->running = TRUE;
+                    asb_file_activate(inst->unique_id,&inst->runtime_id);
                     inst->gpu_mode = heap_inst->gpu_mode;
                     wcscpy_s(inst->gpu_id, ARRAYSIZE(inst->gpu_id), heap_inst->gpu_id);
                     memcpy(&inst->gpu_shares, &heap_inst->gpu_shares, sizeof(inst->gpu_shares));
@@ -3059,6 +3062,7 @@ done:
                     inst->handle = heap_inst->handle;
                     inst->runtime_id = heap_inst->runtime_id;
                     inst->running = TRUE;
+                    asb_file_activate(inst->unique_id,&inst->runtime_id);
                     inst->gpu_mode = heap_inst->gpu_mode;
                     wcscpy_s(inst->gpu_id, ARRAYSIZE(inst->gpu_id), heap_inst->gpu_id);
                     update_vm_gpu_name(inst);
@@ -3157,6 +3161,7 @@ ASB_API HRESULT asb_init(void)
 {
     if (g_initialized) return S_OK;
     InitializeCriticalSection(&g_cs);
+    asb_file_init();
     for (int i = 0; i < ASB_MAX_VMS; ++i) g_vm_order[i] = &g_vm_storage[i];
     g_vm_count = 0;
 
@@ -4276,6 +4281,7 @@ ASB_API HRESULT asb_vm_shutdown(AsbVm vm)
     }
 
     inst->shutdown_requested = TRUE;
+    asb_file_forget(inst->unique_id);
     inst->shutdown_time = GetTickCount64();
     asb_log(L"Shutdown signal sent to \"%s\".", inst->name);
 
@@ -4298,6 +4304,7 @@ ASB_API HRESULT asb_vm_stop(AsbVm vm)
 
     inst->running = FALSE;
     inst->shutdown_requested = FALSE;
+    asb_file_forget(inst->unique_id);
     asb_headless_forget(inst->unique_id);
     inst->hyperv_video_off = FALSE;
     inst->ssh_key_deployed = FALSE;   /* disk may change while stopped (revert) -- re-deploy next boot */
@@ -4361,6 +4368,7 @@ static HRESULT delete_instance(AsbVm vm,BOOL template_resource)
         }
     } else if (!(attrs & FILE_ATTRIBUTE_DIRECTORY)) return HRESULT_FROM_WIN32(ERROR_DIRECTORY);
 
+    asb_file_forget(inst->unique_id);
     asb_headless_forget(inst->unique_id);
     hcs_stop_monitor(inst);
     vm_ssh_proxy_stop(inst);
@@ -5090,6 +5098,7 @@ ASB_API void asb_reconnect_running(void)
     for (i = 0; i < g_vm_count; i++) {
         if (VM_AT(i).running) continue;  /* already tracked */
         if (hcs_try_open_vm(&VM_AT(i))) {
+            asb_file_activate(VM_AT(i).unique_id,&VM_AT(i).runtime_id);
             /* Full reconnect: we have a handle, so register callback + monitor */
             hcs_register_vm_callback(&VM_AT(i));
             hcs_start_monitor(&VM_AT(i));
