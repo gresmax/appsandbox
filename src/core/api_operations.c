@@ -18,11 +18,11 @@
     "{\"name\":\"" name "\",\"description\":\"" description "\",\"method\":\"" method "\",\"path\":\"" path "\",\"inputSchema\":{\"type\":\"object\",\"properties\":{" properties "},\"required\":[" required "],\"additionalProperties\":false}}"
 #define CONFIG "\"name\":" STR ",\"osType\":" OS_TYPE ",\"imagePath\":" IMAGE ",\"windowsImageIndex\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"Windows host ISO installs only. One-based install.wim or install.esd image index. Defaults to 1.\"},\"diskDirectory\":" STR ",\"templateName\":" STR ",\"templateId\":" STR ",\"ramMb\":" RAM ",\"hddGb\":" DISK ",\"cpuCores\":" INT ",\"gpuMode\":" INT ",\"gpuId\":" STR ",\"networkMode\":" INT ",\"extraSwitches\":" EXTRA_SWITCHES ",\"netAdapter\":" NET_ADAPTER ",\"adminUser\":" STR ",\"adminPass\":" STR ",\"testMode\":" BOOL ",\"sshEnabled\":" BOOL ",\"sshDeployKey\":" BOOL ",\"isTemplate\":" BOOL
 #ifdef _WIN32
-#define STARTUP_DISPLAY_EDIT ",\"openDisplayOnStart\":" BOOL
+#define STARTUP_DISPLAY ",\"openDisplayOnStart\":" BOOL
 #else
-#define STARTUP_DISPLAY_EDIT ""
+#define STARTUP_DISPLAY ""
 #endif
-#define EDIT "\"ramMb\":{\"type\":\"integer\",\"minimum\":4096,\"description\":\"Even MB, at least 4096.\"},\"cpuCores\":" INT ",\"hddGb\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"Grow the virtual disk of a stopped VM.\"},\"gpuMode\":" INT ",\"gpuId\":" STR ",\"networkMode\":" INT ",\"extraSwitches\":" EXTRA_SWITCHES ",\"netAdapter\":" NET_ADAPTER STARTUP_DISPLAY_EDIT
+#define EDIT "\"ramMb\":{\"type\":\"integer\",\"minimum\":4096,\"description\":\"Even MB, at least 4096.\"},\"cpuCores\":" INT ",\"hddGb\":{\"type\":\"integer\",\"minimum\":1,\"description\":\"Grow the virtual disk of a stopped VM.\"},\"gpuMode\":" INT ",\"gpuId\":" STR ",\"networkMode\":" INT ",\"extraSwitches\":" EXTRA_SWITCHES ",\"netAdapter\":" NET_ADAPTER STARTUP_DISPLAY
 #define INPUT_ACTIONS "\"actions\":{\"type\":\"array\",\"minItems\":1,\"maxItems\":128,\"items\":{\"type\":\"object\",\"properties\":{\"type\":{\"enum\":[\"move\",\"click\",\"button\",\"text\",\"unicode\",\"key\",\"scroll\"]},\"x\":" INT ",\"y\":" INT ",\"width\":" INT ",\"height\":" INT ",\"button\":" INT ",\"text\":" STR ",\"scan\":" INT ",\"down\":" BOOL ",\"extended\":" BOOL ",\"delta\":" INT "},\"required\":[\"type\"],\"additionalProperties\":false}}"
 
 const char *asb_api_operations_json(void)
@@ -32,7 +32,7 @@ const char *asb_api_operations_json(void)
         OP("host_status","Read host capacity, available resources, and external network choices on Windows.","GET","/host","","") ","
         OP("vm_list","List VMs and their persistent VM IDs.","GET","/vms","","") ","
         OP("vm_status","Read a VM by its persistent VM ID.","GET","/vm-ids/{vm_id}",VM,"\"vm_id\"") ","
-        OP("vm_create","Create a VM; validation and asynchronous provisioning are owned by the API.","POST","/vms",CONFIG,"\"name\",\"osType\"") ","
+        OP("vm_create","Create a VM; validation and asynchronous provisioning are owned by the API.","POST","/vms",CONFIG STARTUP_DISPLAY,"\"name\",\"osType\"") ","
         OP("vm_edit","Edit a stopped, fully installed VM.","PUT","/vm-ids/{vm_id}",VM "," EDIT,"\"vm_id\"") ","
         OP("vm_start","Start a VM. Set openDisplay to false for windowless use. Snapshot and branch options require the host capability.","POST","/vm-ids/{vm_id}/start",VM ",\"snapIndex\":" INT ",\"branchIndex\":" INT ",\"branchName\":" STR ",\"openDisplay\":" BOOL,"\"vm_id\"") ","
         OP("vm_shutdown","Request graceful VM shutdown.","POST","/vm-ids/{vm_id}/shutdown",VM,"\"vm_id\"") ","

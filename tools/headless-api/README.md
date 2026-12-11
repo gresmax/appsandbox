@@ -269,6 +269,7 @@ Paths refer to files and directories on the host running AppSandbox.
 | `netAdapter` | For Windows network mode 2, use a physical adapter name or the `netAdapter` value returned for a private, internal, or external switch by `host_status`. An empty string selects an adapter automatically. |
 | `adminUser` | Required guest account name. Ubuntu: at most 32 characters, starts with `[a-z_]`, then `[a-z0-9_-]`. Windows: at most 20 characters, subject to Windows account-name rules; for a VM, the account name must differ from its VM name. Native macOS: at most 63 UTF-8 bytes, no spaces or reserved names. |
 | `adminPass` | Required, nonempty guest account password. Ubuntu: at least 6 characters and at most 255 UTF-8 bytes. Windows: at most 127 UTF-16 code units. Native macOS: at least 4 characters and at most 127 UTF-8 bytes. |
+| `openDisplayOnStart` | Windows host VM creation. Set to `false` to keep the viewer closed during installation and subsequent starts. When omitted, Windows Test Mode guests start with the viewer closed. |
 | `testMode` | Windows 11 guests only. Disable Secure Boot and enable Windows test-signing. |
 | `sshEnabled` | Provision SSH and forward a loopback port. |
 | `sshDeployKey` | Deploy the AppSandbox public key for passwordless SSH; requires `sshEnabled: true`. |

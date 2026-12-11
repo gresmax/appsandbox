@@ -134,6 +134,8 @@ ASB_API void asb_set_vm_removed_callback(AsbVmRemovedCallback cb, void *user_dat
    Depending on config, this may start a background VHDX creation thread. */
 ASB_API HRESULT asb_vm_create(const AsbVmConfig *config);
 ASB_API HRESULT asb_vm_create_with_adapters(const AsbVmConfig *config, const AsbSwitchList *extra, AsbVmId *created_id);
+ASB_API HRESULT asb_vm_create_with_display_preference(const AsbVmConfig *config, const AsbSwitchList *extra,
+    int image_index, const BOOL *open_on_start, AsbVmId *created_id);
 ASB_API HRESULT asb_vm_create_with_image_index(const AsbVmConfig *config, const AsbSwitchList *extra, int image_index, AsbVmId *created_id);
 ASB_API HRESULT asb_vm_create_with_id(const AsbVmConfig *config, AsbVmId *created_id);
 

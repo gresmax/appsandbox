@@ -8,7 +8,7 @@ These are the additions and fixes on `gresmax/appsandbox` compared with the [ups
 - **Windows edition selection.** Choose an edition from the installation ISO when creating a Windows VM or template. Clones inherit the template's edition. [Edition selection](#choose-a-windows-edition)
 - **VM settings and storage.** Inspect settings while a VM is running, see the active VHDX path, and expand an installed VM's disk while it is stopped and has no snapshots or branches. The manager saves the disk capacity and displays **Unknown** if the size is unavailable. [Disk settings](#expand-an-existing-vm-disk-on-windows)
 - **Virtual display refresh rates.** The custom Windows guest display driver offers fixed rates of 60, 120 and 144 Hz. In fixed-resolution mode, the updated guest display helper restores the selected rate after a restart. [Display setup](#virtual-display-refresh-rate-on-windows)
-- **Viewer startup.** Choose whether each VM opens its display window at startup. New Windows Test Mode VMs start with the viewer closed, including during installation. The monitor button opens it on demand. [Viewer settings](#start-a-vm-with-the-viewer-closed-on-windows)
+- **Viewer startup.** Choose whether each VM opens its display window at startup, including at creation through the Windows API or MCP. New Windows Test Mode VMs start with the viewer closed, including during installation. The monitor button opens it on demand. [Viewer settings](#start-a-vm-with-the-viewer-closed-on-windows)
 - **System tray.** Restoring the Windows manager from the tray also restores the WebView's visibility, size and input focus, fixing the blank, unresponsive window.
 - **Guest agent compatibility.** The Windows manager accepts older agents that include their version in the initial greeting, including v0.1.14. Their connection and SSH proxy work after a manager upgrade.
 - **API and MCP.** On Windows hosts, use `extraSwitches` for additional adapters, `windowsImageIndex` for the ISO edition, and `openDisplayOnStart` for the saved viewer preference. Pass `openDisplay` to override that preference for one boot. [API reference](tools/headless-api/README.md)
@@ -128,7 +128,7 @@ Expand **Other switches and host adapters** to see external connections. A host 
 
 ## Start a VM with the viewer closed on Windows
 
-New Windows VMs created with **Test Mode** selected start with the viewer closed, including during installation. To change the startup behavior, stop the VM, open its settings (pencil), set **Open display window on startup** to your preference, and save. Use the monitor icon in the VM row to open the viewer at any time while the VM is running.
+New Windows VMs created with **Test Mode** selected start with the viewer closed, including during installation. For unattended creation on Windows hosts, pass `openDisplayOnStart: false` to `vm_create` to keep the viewer closed from the first boot. To change the startup behavior, stop the VM, open its settings (pencil), set **Open display window on startup** to your preference, and save. Use the monitor icon in the VM row to open the viewer at any time while the VM is running.
 
 ## Expand an existing VM disk on Windows
 

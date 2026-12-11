@@ -1598,7 +1598,15 @@ static int handle_request(PHTTP_REQUEST req)
                     send_err(req->RequestId,400,"Bad Request","invalid_arg","windowsImageIndex must be a positive integer.");
                     return 0;
                 }
-                HRESULT hr = asb_vm_create_with_image_index(&cfg, &extra, image_index, &created_id);
+                BOOL open_on_start = FALSE;
+                BOOL has_preference = api_json_has_key(body, L"openDisplayOnStart");
+                if (has_preference && !api_json_get_bool(body, L"openDisplayOnStart", &open_on_start)) {
+                    SecureZeroMemory(pass, sizeof(pass));
+                    send_err(req->RequestId,400,"Bad Request","invalid_arg","openDisplayOnStart must be a boolean.");
+                    return 0;
+                }
+                HRESULT hr = asb_vm_create_with_display_preference(&cfg, &extra, image_index,
+                    has_preference ? &open_on_start : NULL, &created_id);
                 SecureZeroMemory(pass, sizeof(pass));
                 /* create is async + auto-starts; success/failure also via events/alerts */
                 send_hr(req->RequestId,cfg.is_template?"createTemplate":"createVm",nu,created_id,hr);

@@ -465,7 +465,7 @@ static DWORD WINAPI idd_probe_thread_proc(LPVOID param)
         closesocket(s);
 
         vm = asb_find_vm_by_id(vm_id);
-        if (vm && !vm->idd_probe_stop && vm->running && !vm->install_complete) {
+        if (vm && !vm->display_suppressed && !vm->idd_probe_stop && vm->running && !vm->install_complete) {
             asb_log(L"IDD probe: VDD ready for \"%s\", opening display", vm->name);
             /* Pass the stable ID, not a VmInstance*: the UI thread looks
                it up freshly with asb_find_vm_by_id before acting. */
@@ -488,7 +488,7 @@ static void idd_probe_start(VmInstance *vm)
        (the headless daemon) there is nothing to notify, and auto-opening a window
        the CLI caller didn't ask for would be wrong -- so don't run it. Headless
        opens the display only on an explicit request, gated by asb_vm_idd_ready. */
-    if (!g_idd_probe_hwnd) return;
+    if (!g_idd_probe_hwnd || vm->display_suppressed) return;
     if (vm->idd_probe_thread) return;
     if (vm->install_complete) return;
     if (vm->is_template) return;
@@ -995,7 +995,7 @@ static void load_vm_list(void)
         else if (wcsncmp(line, L"IsTemplate=", 11) == 0)
             vm->is_template = (_wtoi(line + 11) != 0);
         else if (wcsncmp(line, L"StartWithoutDisplay=", 20) == 0)
-            vm->start_without_display = (_wtoi(line + 20) != 0);
+            vm->display_suppressed = vm->start_without_display = (_wtoi(line + 20) != 0);
         else if (wcsncmp(line, L"TestMode=", 9) == 0)
             vm->test_mode = (_wtoi(line + 9) != 0);
         else if (wcsncmp(line, L"AdminUser=", 10) == 0)
@@ -3565,6 +3565,12 @@ ASB_API HRESULT asb_vm_create_with_adapters(const AsbVmConfig *config, const Asb
 
 ASB_API HRESULT asb_vm_create_with_image_index(const AsbVmConfig *config, const AsbSwitchList *extra, int image_index, AsbVmId *created_id)
 {
+    return asb_vm_create_with_display_preference(config, extra, image_index, NULL, created_id);
+}
+
+ASB_API HRESULT asb_vm_create_with_display_preference(const AsbVmConfig *config, const AsbSwitchList *extra,
+    int image_index, const BOOL *open_on_start, AsbVmId *created_id)
+{
     if (created_id) *created_id = 0;
     if (g_config_load_failed) return E_FAIL;
     VmConfig cfg;
@@ -3771,7 +3777,8 @@ ASB_API HRESULT asb_vm_create_with_image_index(const AsbVmConfig *config, const 
 
     inst = &VM_AT(g_vm_count);
     ZeroMemory(inst, sizeof(VmInstance));
-    inst->start_without_display = cfg.test_mode && _wcsicmp(cfg.os_type, L"Windows") == 0;
+    inst->start_without_display = open_on_start ? !*open_on_start :
+        (cfg.test_mode && _wcsicmp(cfg.os_type, L"Windows") == 0);
     inst->display_suppressed = inst->start_without_display;
     do { inst->unique_id = asb_vm_id_new(); }
     while (inst->unique_id && asb_find_vm_by_id(inst->unique_id));
