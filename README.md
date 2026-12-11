@@ -4,7 +4,7 @@
 
 These are the additions and fixes on `gresmax/appsandbox` compared with the [upstream App Sandbox revision merged into this branch](https://github.com/jamesstringer90/appsandbox/tree/e4622a95b277f9910040b6f9108d2f9b05c9b51c).
 
-- **Hyper-V networking.** On Windows hosts, connect VMs to existing private or internal switches. Add up to seven switch adapters alongside the primary adapter when creating a VM or editing a stopped one. The VM list counts the extra adapters even when the primary network is set to **None**. The updated Windows and Linux guest agents use the primary adapter's MAC address when configuring NAT on a VM with multiple adapters. [Network setup](#multiple-network-adapters-on-windows)
+- **Windows networking.** Create named NAT and internal switches from **Networks**. Both VM dialogs use one adapter list for App Sandbox networks, existing Hyper-V switches and compatible host adapters. Existing VM connections keep their saved switch IDs and MAC addresses. [Network setup](#multiple-network-adapters-on-windows)
 - **Windows edition selection.** Choose an edition from the installation ISO when creating a Windows VM or template. Clones inherit the template's edition. [Edition selection](#choose-a-windows-edition)
 - **VM settings and storage.** Inspect settings while a VM is running, see the active VHDX path, and expand an installed VM's disk while it is stopped and has no snapshots or branches. The manager saves the disk capacity and displays **Unknown** if the size is unavailable. [Disk settings](#expand-an-existing-vm-disk-on-windows)
 - **Virtual display refresh rates.** The custom Windows guest display driver offers fixed rates of 60, 120 and 144 Hz. In fixed-resolution mode, the updated guest display helper restores the selected rate after a restart. [Display setup](#virtual-display-refresh-rate-on-windows)
@@ -120,7 +120,9 @@ On a Windows host, choose a Windows installation ISO in **New Sandbox**, then se
 
 ## Multiple network adapters on Windows
 
-When creating a VM or editing a stopped VM, choose its primary network under **Network**. Under **Additional adapters**, select **Add adapter** and choose an existing Hyper-V switch for each extra NIC. For example, use NAT for the primary adapter and a private switch for a second adapter that connects to another VM. You can add up to seven switch adapters. An internal or private switch without a DHCP server may require guest IP configuration.
+Choose **Networks → + New network** and enter a name. **NAT** shares the host connection. **Internal** creates a Hyper-V internal switch for the host and attached guests. It requires the Hyper-V PowerShell module. Use link-local addresses or configure addresses on the same subnet for an internal switch.
+
+Expand **Other switches and host adapters** to see external connections. A host adapter must support the Hyper-V switch binding for direct attachment. This also applies to adapters provided by other virtualization software. In **New Sandbox** or a stopped VM’s settings, use **+ Add adapter** and select a network for each NIC. Remove all adapters for a disconnected VM. New VMs start with **Default NAT** in the first slot. A running VM’s settings show its current connections.
 
 ## Start a VM with the viewer closed on Windows
 

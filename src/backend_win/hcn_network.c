@@ -119,7 +119,7 @@ static BOOL hcn_manages_network(const GUID *id)
 
 BOOL hcn_is_switch_target(const wchar_t *target)
 {
-    return target && !_wcsnicmp(target, switch_prefix, ARRAYSIZE(switch_prefix) - 1);
+    return target && (!_wcsnicmp(target, switch_prefix, 7) || !_wcsnicmp(target, L"uplink:", 7));
 }
 
 static BOOL parse_network_id(const wchar_t *text, GUID *id)
@@ -139,7 +139,13 @@ static BOOL parse_external_switch_target(const wchar_t *target, GUID *id)
            !hcn_manages_network(id);
 }
 
-static HRESULT hcn_read_external_switch(void *network, wchar_t *name, size_t capacity)
+BOOL hcn_valid_switch_target(const wchar_t *target)
+{
+    GUID id;
+    return hcn_is_switch_target(target) && parse_external_switch_target(target, &id);
+}
+
+static HRESULT hcn_read_external_switch(void *network, wchar_t *name, size_t capacity, const wchar_t **kind)
 {
     PWSTR properties = NULL;
     wchar_t type[32];
@@ -149,14 +155,19 @@ static HRESULT hcn_read_external_switch(void *network, wchar_t *name, size_t cap
     HRESULT hr = pfnQueryNet(network, network_query, &properties, NULL);
     if (SUCCEEDED(hr) &&
         (!properties || !api_json_get_string(properties, L"Type", type, ARRAYSIZE(type)) ||
-         (wcscmp(type, L"Transparent") && wcscmp(type, L"Internal") && wcscmp(type, L"Private")) ||
+         (wcscmp(type, L"Transparent") && wcscmp(type, L"Internal") && wcscmp(type, L"Private") && wcscmp(type, L"ICS")) ||
          (name && (!api_json_get_string(properties, L"Name", name, capacity) || !name[0]))))
         hr = E_INVALIDARG;
+    if (SUCCEEDED(hr) && kind) {
+        *kind = !wcscmp(type, L"ICS") && !wcsncmp(name, L"AppSandbox NAT - ", 17) ? L"NAT" :
+                !wcscmp(type, L"Internal") && !wcsncmp(name, L"AppSandbox Internal - ", 22) ? L"Internal" :
+                !wcscmp(type, L"Transparent") && !wcsncmp(name, L"AppSandbox uplink - ", 20) ? L"Uplink" : L"Switch";
+    }
     CoTaskMemFree(properties);
     return hr;
 }
 
-static HRESULT hcn_query_external_switch(const GUID *id, wchar_t *name, size_t capacity)
+static HRESULT hcn_query_external_switch(const GUID *id, wchar_t *name, size_t capacity, const wchar_t **kind)
 {
     void *network = NULL;
     if (hcn_manages_network(id)) return E_INVALIDARG;
@@ -165,12 +176,12 @@ static HRESULT hcn_query_external_switch(const GUID *id, wchar_t *name, size_t c
 
     HRESULT hr = pfnOpenNet(id, &network, NULL);
     if (FAILED(hr)) return hr;
-    hr = hcn_read_external_switch(network, name, capacity);
+    hr = hcn_read_external_switch(network, name, capacity, kind);
     pfnCloseNet(network);
     return hr;
 }
 
-void hcn_enum_external_switches(HcnSwitchCallback cb, void *ctx)
+void hcn_enum_switch_choices(HcnSwitchChoiceCallback cb, void *ctx)
 {
     PWSTR ids = NULL;
     ApiJsonToken *tokens;
@@ -187,14 +198,16 @@ void hcn_enum_external_switches(HcnSwitchCallback cb, void *ctx)
         tokens[0].type == API_JSON_ARRAY) {
         for (int i = 1; i < tokens[0].next; i = tokens[i].next) {
             GUID id;
+            const wchar_t *kind;
             wchar_t id_text[39], name[256], target[ARRAYSIZE(switch_prefix) + 36];
             if (!api_json_string(&json, i, id_text, ARRAYSIZE(id_text)) ||
                 !parse_network_id(id_text, &id) ||
-                FAILED(hcn_query_external_switch(&id, name, ARRAYSIZE(name))))
+                FAILED(hcn_query_external_switch(&id, name, ARRAYSIZE(name), &kind)))
                 continue;
             wcscpy_s(target, ARRAYSIZE(target), switch_prefix);
             guid_to_string(&id, target + ARRAYSIZE(switch_prefix) - 1, 37);
-            cb(name, target, ctx);
+            if (!wcscmp(kind, L"Uplink")) wmemcpy(target, L"uplink:", 7);
+            cb(name, target, kind, ctx);
         }
     }
     free(tokens);
@@ -463,6 +476,52 @@ HRESULT hcn_create_nat_network(GUID *network_id)
     return hr;
 }
 
+/* Internal Hyper-V switches include a management-OS port. Creating a bare
+   HCN "Internal" network alone does not provision that port. */
+ASB_API HRESULT hcn_create_named_switch(const wchar_t *name, BOOL internal)
+{
+    size_t len = wcsnlen_s(name, 49);
+    if (!len || len > 48 || name[0] == L' ' || name[len - 1] == L' ') return E_INVALIDARG;
+    WORD classes[48];
+    if (!GetStringTypeW(CT_CTYPE1, name, (int)len, classes)) return E_INVALIDARG;
+    for (size_t i = 0; i < len; ++i)
+        if (!(classes[i] & (C1_ALPHA | C1_DIGIT)) && !wcschr(L" _-", name[i])) return E_INVALIDARG;
+    if (internal) {
+        wchar_t exe[MAX_PATH], cmd[1024];
+        if (!GetSystemDirectoryW(exe, ARRAYSIZE(exe)) ||
+            wcscat_s(exe, ARRAYSIZE(exe), L"\\WindowsPowerShell\\v1.0\\powershell.exe")) return E_FAIL;
+        swprintf_s(cmd, ARRAYSIZE(cmd),
+            L"\"%s\" -NoLogo -NoProfile -NonInteractive -Command "
+            L"\"$ErrorActionPreference='Stop'; New-VMSwitch -Name 'AppSandbox Internal - %s' -SwitchType Internal | Out-Null\"", exe, name);
+        STARTUPINFOW si = {sizeof(si)};
+        PROCESS_INFORMATION pi;
+        if (!CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
+            return HRESULT_FROM_WIN32(GetLastError());
+        CloseHandle(pi.hThread);
+        DWORD code = 1;
+        WaitForSingleObject(pi.hProcess, INFINITE);
+        GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hProcess);
+        return code ? E_FAIL : S_OK;
+    }
+    GUID id;
+    HRESULT hr = CoCreateGuid(&id);
+    if (FAILED(hr) || !pfnCreateNet) return FAILED(hr) ? hr : E_NOT_VALID_STATE;
+    /* HCN NetworkFlags: EnableDnsProxy | EnableDhcpServer | EnablePersistent.
+       An ICS network without DHCP leaves ordinary VM guests with only APIPA. */
+    const unsigned flags = 1u | 2u | 16u;
+    wchar_t settings[512];
+    swprintf_s(settings, ARRAYSIZE(settings),
+        L"{\"SchemaVersion\":{\"Major\":2,\"Minor\":0},\"Name\":\"AppSandbox NAT - %s\",\"Type\":\"ICS\",\"Flags\":%u}", name, flags);
+    void *network = NULL;
+    PWSTR error = NULL;
+    hr = pfnCreateNet(&id, settings, &network, &error);
+    if (error && FAILED(hr)) ui_log(L"Create network: %s", error);
+    CoTaskMemFree(error);
+    if (network) pfnCloseNet(network);
+    return hr;
+}
+
 HRESULT hcn_create_internal_network(GUID *network_id)
 {
     wchar_t settings[1024];
@@ -509,7 +568,8 @@ HRESULT hcn_prepare_external_network(GUID *network_id, const wchar_t *adapter_na
     PWSTR error_record = NULL;
     HRESULT hr;
 
-    if (hcn_is_switch_target(adapter_name))
+    BOOL uplink = adapter_name && !_wcsnicmp(adapter_name, L"uplink:", 7);
+    if (!uplink && hcn_is_switch_target(adapter_name))
         return parse_external_switch_target(adapter_name, network_id) ? S_OK : E_INVALIDARG;
 
     if (!g_hcn_dll || !pfnCreateNet)
@@ -519,14 +579,23 @@ HRESULT hcn_prepare_external_network(GUID *network_id, const wchar_t *adapter_na
 
     *network_id = APPSANDBOX_EXTERNAL_GUID;
 
+    if (uplink && !parse_external_switch_target(adapter_name, network_id)) return E_INVALIDARG;
+
     AcquireSRWLockExclusive(&g_network_lock);
-    if (hcn_network_exists(&APPSANDBOX_EXTERNAL_GUID)) {
+    if (hcn_network_exists(network_id)) {
         ReleaseSRWLockExclusive(&g_network_lock);
         return S_OK;
     }
 
     /* Use specified adapter, or auto-detect */
-    if (adapter_name && adapter_name[0] != L'\0') {
+    if (uplink) {
+        NET_LUID luid;
+        if (ConvertInterfaceGuidToLuid(network_id, &luid) != NO_ERROR ||
+            ConvertInterfaceLuidToAlias(&luid, adapter, ARRAYSIZE(adapter)) != NO_ERROR) {
+            ReleaseSRWLockExclusive(&g_network_lock);
+            return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+        }
+    } else if (adapter_name && adapter_name[0] != L'\0') {
         wcscpy_s(adapter, ARRAYSIZE(adapter), adapter_name);
         ui_log(L"Using adapter: %s", adapter);
     } else {
@@ -545,10 +614,10 @@ HRESULT hcn_prepare_external_network(GUID *network_id, const wchar_t *adapter_na
     swprintf_s(settings, ARRAYSIZE(settings),
         L"{"
         L"\"SchemaVersion\":{\"Major\":2,\"Minor\":0},"
-        L"\"Name\":\"AppSandboxExternal\","
+        L"\"Name\":\"%s%s\","
         L"\"Type\":\"Transparent\","
         L"\"Policies\":[{\"Type\":\"NetAdapterName\",\"Settings\":{\"NetworkAdapterName\":\"%s\"}}]"
-        L"}", escaped_adapter);
+        L"}", uplink ? L"AppSandbox uplink - " : L"AppSandboxExternal", uplink ? escaped_adapter : L"", escaped_adapter);
 
     hr = pfnCreateNet(network_id, settings, &network, &error_record);
 
@@ -603,7 +672,7 @@ HRESULT hcn_create_endpoint(const GUID *network_id, GUID *endpoint_id,
     if (hcn_manages_network(network_id)) {
         CoCreateGuid(endpoint_id);
     } else {
-        hr = hcn_read_external_switch(network, NULL, 0);
+        hr = hcn_read_external_switch(network, NULL, 0, NULL);
         if (FAILED(hr)) {
             pfnCloseNet(network);
             return hr;
@@ -736,14 +805,14 @@ static const MIB_IF_ROW2 *find_uplink_interface(const MIB_IF_TABLE2 *table, cons
             row->OperStatus != IfOperStatusNotPresent &&
             (row->Type == IF_TYPE_ETHERNET_CSMACD || row->Type == IF_TYPE_IEEE80211) &&
             !row->InterfaceAndOperStatusFlags.FilterInterface &&
-            !row->InterfaceAndOperStatusFlags.EndPointInterface &&
+            /* Virtual Ethernet endpoint adapters (including VMware VMnet) may also bind. */
             row->Alias[0] && wcslen(row->Alias) < 256)
             return row;
     }
     return NULL;
 }
 
-int hcn_enum_adapters(HcnAdapterCallback cb, void *ctx)
+int hcn_enum_host_interfaces(HcnInterfaceCallback cb, void *ctx)
 {
     MIB_IF_TABLE2 *table = NULL;
     INetCfg *cfg = NULL;
@@ -780,11 +849,12 @@ int hcn_enum_adapters(HcnAdapterCallback cb, void *ctx)
             SUCCEEDED(INetCfgComponent_GetId(adapter, &component_id)) && component_id &&
             _wcsicmp(component_id, L"vms_mp"))
             row = find_uplink_interface(table, &id);
-        if (row &&
+        BOOL bindable = row &&
             INetCfgComponentBindings_IsBindableTo(switch_bindings, adapter) == S_OK &&
             INetCfgComponentBindings_IsBoundTo(switch_bindings, adapter) == S_FALSE &&
-            (!bridge_bindings || INetCfgComponentBindings_IsBoundTo(bridge_bindings, adapter) == S_FALSE)) {
-            cb(row->Alias, (int)row->Type, ctx);
+            (!bridge_bindings || INetCfgComponentBindings_IsBoundTo(bridge_bindings, adapter) == S_FALSE);
+        if (row && (bindable || row->InterfaceAndOperStatusFlags.EndPointInterface)) {
+            cb(row->Alias, &id, (int)row->Type, bindable, ctx);
             count++;
         }
         CoTaskMemFree(component_id);
@@ -800,4 +870,34 @@ done:
     if (SUCCEEDED(com)) CoUninitialize();
     FreeMibTable(table);
     return count;
+}
+
+/* Preserve the callback ABI used by earlier core-library clients. */
+typedef struct { HcnAdapterCallback cb; void *ctx; int count; } AdapterVisitor;
+static void visit_bindable(const wchar_t *name, const GUID *id, int type, BOOL bindable, void *arg)
+{
+    AdapterVisitor *v = arg;
+    (void)id;
+    if (bindable) { v->cb(name, type, v->ctx); ++v->count; }
+}
+
+int hcn_enum_adapters(HcnAdapterCallback cb, void *ctx)
+{
+    AdapterVisitor visitor = {cb, ctx, 0};
+    if (cb) hcn_enum_host_interfaces(visit_bindable, &visitor);
+    return visitor.count;
+}
+
+typedef struct { HcnSwitchCallback cb; void *ctx; } SwitchVisitor;
+static void visit_switch(const wchar_t *name, const wchar_t *target, const wchar_t *kind, void *arg)
+{
+    SwitchVisitor *v = arg;
+    (void)kind;
+    v->cb(name, target, v->ctx);
+}
+
+void hcn_enum_external_switches(HcnSwitchCallback cb, void *ctx)
+{
+    SwitchVisitor visitor = {cb, ctx};
+    if (cb) hcn_enum_switch_choices(visit_switch, &visitor);
 }

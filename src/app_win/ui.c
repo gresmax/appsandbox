@@ -17,6 +17,7 @@
 #include "headless.h"
 #include "resource.h"
 #include "hcs_vm.h"
+#include "hcn_network.h"
 #include "snapshot.h"
 #include "vm_display.h"
 #include "vm_display_idd.h"
@@ -73,6 +74,7 @@ static int g_command_depth;
 #define WM_SHOW_ALERT          (WM_APP + 15)
 #define WM_VM_SHUTDOWN_TIMEOUT (WM_APP + 9)
 #define WM_PREREQ_DONE        (WM_APP + 17)
+#define WM_SWITCH_CREATED       (WM_APP + 33)
 #define WM_WEB_RESPONSE         (WM_APP + 19)
 
 /* Tray */
@@ -1179,6 +1181,19 @@ static BOOL json_vm_index(const wchar_t *json, int *idx)
     return *idx >= 0;
 }
 
+static DWORD WINAPI create_switch_thread(void *arg)
+{
+    wchar_t *request = arg, name[49], type[16];
+    HRESULT hr = E_INVALIDARG;
+    if (api_json_get_string(request, L"name", name, ARRAYSIZE(name)) &&
+        api_json_get_string(request, L"kind", type, ARRAYSIZE(type)) &&
+        (!wcscmp(type, L"NAT") || !wcscmp(type, L"Internal")))
+        hr = hcn_create_named_switch(name, !wcscmp(type, L"Internal"));
+    free(request);
+    PostMessageW(g_hwnd_main, WM_SWITCH_CREATED, (WPARAM)hr, 0);
+    return 0;
+}
+
 static void handle_webview2_message(const wchar_t *json)
 {
     wchar_t action[64] = { 0 };
@@ -1199,6 +1214,14 @@ static void handle_webview2_message(const wchar_t *json)
         if (!asb_api_start(g_hInstance, g_hwnd_main))
             ui_show_alert(L"The local API could not start. See headless.log for details.");
         send_full_state();
+    } else if (wcscmp(action, L"createSwitch") == 0) {
+        wchar_t *copy = _wcsdup(json);
+        HANDLE thread = copy ? CreateThread(NULL, 0, create_switch_thread, copy, 0, NULL) : NULL;
+        if (thread) CloseHandle(thread);
+        else {
+            free(copy);
+            PostMessageW(g_hwnd_main, WM_SWITCH_CREATED, (WPARAM)E_OUTOFMEMORY, 0);
+        }
     } else if (wcscmp(action, L"getAdapters") == 0) {
         send_adapters();
     } else if (wcscmp(action, L"createVm") == 0) {
@@ -1790,6 +1813,13 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         DestroyWindow(hwnd);
         return 0;
 
+    case WM_SWITCH_CREATED: {
+        wchar_t response[128];
+        swprintf_s(response, ARRAYSIZE(response), L"{\"type\":\"switchCreated\",\"result\":%ld}", (LONG)wp);
+        send_adapters();
+        webview2_post(response);
+        return 0;
+    }
     case WM_CORE_CHANGED:
         InterlockedExchange(&g_refresh_pending, 0);
         if (g_command_depth || asb_api_busy()) return 0;

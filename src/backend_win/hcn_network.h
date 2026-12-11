@@ -67,9 +67,15 @@ ASB_API HRESULT hcn_delete_endpoint(const GUID *endpoint_id);
 typedef void (*HcnAdapterCallback)(const wchar_t *friendly_name, int if_type, void *ctx);
 ASB_API int hcn_enum_adapters(HcnAdapterCallback cb, void *ctx);
 ASB_API BOOL hcn_default_adapter_name(wchar_t *out, size_t out_len);
+typedef void (*HcnInterfaceCallback)(const wchar_t *name, const GUID *id, int if_type, BOOL bindable, void *ctx);
+ASB_API int hcn_enum_host_interfaces(HcnInterfaceCallback cb, void *ctx);
 
 typedef void (*HcnSwitchCallback)(const wchar_t *name, const wchar_t *target, void *ctx);
 ASB_API void hcn_enum_external_switches(HcnSwitchCallback cb, void *ctx);
+typedef void (*HcnSwitchChoiceCallback)(const wchar_t *name, const wchar_t *target, const wchar_t *kind, void *ctx);
+ASB_API void hcn_enum_switch_choices(HcnSwitchChoiceCallback cb, void *ctx);
+ASB_API HRESULT hcn_create_named_switch(const wchar_t *name, BOOL internal);
+BOOL hcn_valid_switch_target(const wchar_t *target);
 BOOL hcn_is_switch_target(const wchar_t *target);
 
 #endif /* HCN_NETWORK_H */

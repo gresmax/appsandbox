@@ -36,7 +36,7 @@ function toggleSection(id) {
     });
 })();
 
-const netNames = ['None', 'NAT', 'Adapter or switch', 'Internal'];
+
 
 /* ---- Message bridge ----
  *
@@ -190,6 +190,13 @@ window.onHostMessage = function(msg) {
         case 'confirmResult': if (pendingConfirm) pendingConfirm.resolve(msg.confirmed); break;
         case 'forceStopCheck': onForceStopCheck(msg); break;
         case 'vmContextAction': invokeVmContextAction(msg.vmId, msg.menuAction); break;
+        case 'switchCreated':
+            document.querySelector('#new-network-form [type=submit]').disabled = false;
+            if (msg.result >= 0) document.getElementById('new-network-dialog').close();
+            else document.getElementById('network-error').textContent =
+                'Windows could not create the switch (0x' + (msg.result >>> 0).toString(16) +
+                '). Internal switches require the Hyper-V PowerShell module.';
+            break;
         case 'adapters':      populateAdapters(msg); break;
         case 'templates':     populateTemplates(msg.templates); break;
         case 'alert':
@@ -366,9 +373,37 @@ function onDiskSpace(msg) {
 
 /* ---- Adapters ---- */
 
-var switchChoices = [];
-function extraSwitches(prefix) {
+var networkChoices = [];
+const defaultNetwork = { name: 'Default NAT', target: '@nat', group: 'App Sandbox', kind: 'NAT' };
+
+function adapterTargets(prefix) {
     return Array.from(document.querySelectorAll('#' + prefix + 'extra-adapters select'), el => el.value);
+}
+
+function vmAdapterTargets(vm) {
+    var primary = ['', '@nat', vm.netAdapter || '@auto', '@internal'][vm.networkMode];
+    return (primary ? [primary] : []).concat(vm.extraSwitches || []);
+}
+
+function networkConfig(prefix, initial) {
+    if (hostBridge.isMac) return { networkMode: 1 };
+    var targets = adapterTargets(prefix);
+    // Keep an unused primary slot in older VMs. Moving an extra NIC into it changes its MAC.
+    var sparePrimary = initial && initial.networkMode === 0 && targets.length <= 7 &&
+        targets.every(t => /^(switch|uplink):/.test(t));
+    var primary = sparePrimary ? '' : targets.shift();
+    var mode = !primary ? 0 : primary === '@nat' ? 1 : primary === '@internal' ? 3 : 2;
+    return { networkMode: mode, netAdapter: mode === 2 && primary !== '@auto' ? primary : '', extraSwitches: targets };
+}
+
+function networkName(target) {
+    var known = networkChoices.find(n => n.target === target);
+    if (known) return known.name;
+    return ({'@auto': 'Automatic host adapter', '@internal': 'Legacy internal network', '@nat': 'Default NAT'})[target] || target;
+}
+
+function networkSummary(vm) {
+    return vmAdapterTargets(vm).map(networkName).join(', ') || 'None';
 }
 
 function drawSwitchAdapters(prefix, targets) {
@@ -376,67 +411,97 @@ function drawSwitchAdapters(prefix, targets) {
     rows.replaceChildren();
     targets.forEach(function(target, index) {
         var row = document.createElement('div');
-        row.className = 'form-row';
+        row.className = 'adapter-row';
         var select = document.createElement('select');
-        select.setAttribute('aria-label', 'Additional adapter ' + (index + 1));
-        switchChoices.forEach(sw => select.add(new Option(sw.name, sw.netAdapter)));
-        if (!switchChoices.some(sw => sw.netAdapter === target))
-            select.add(new Option('Unavailable (' + target + ')', target));
+        select.setAttribute('aria-label', 'Adapter ' + (index + 1));
+        for (const group of ['App Sandbox', 'Other networks']) {
+            var options = document.createElement('optgroup');
+            options.label = group;
+            networkChoices.filter(n => n.group === group && !n.unavailable &&
+                (index === 0 || n.target !== '@nat')).forEach(n => options.append(new Option(n.name, n.target)));
+            if (options.children.length) select.append(options);
+        }
+        if (!Array.from(select.options).some(opt => opt.value === target))
+            select.add(new Option(networkName(target), target));
         select.value = target;
         var remove = document.createElement('button');
         remove.type = 'button';
         remove.textContent = 'Remove';
-        remove.setAttribute('aria-label', 'Remove additional adapter ' + (index + 1));
+        remove.setAttribute('aria-label', 'Remove adapter ' + (index + 1));
         remove.onclick = function() {
-            var values = extraSwitches(prefix);
+            var values = adapterTargets(prefix);
             values.splice(index, 1);
             drawSwitchAdapters(prefix, values);
+            if (prefix) updateEditVmModal();
         };
         row.append(select, remove);
         rows.append(row);
     });
-    document.getElementById(prefix + 'add-adapter').disabled = targets.length >= 7 || !switchChoices.length;
+    document.getElementById(prefix + 'add-adapter').disabled = targets.length >= 8 ||
+        !networkChoices.some(n => !n.unavailable && (!targets.length || n.target !== '@nat'));
 }
 
 function addSwitchAdapter(prefix) {
-    var targets = extraSwitches(prefix);
-    if (targets.length >= 7 || !switchChoices.length) return;
-    var choice = switchChoices.find(sw => !targets.includes(sw.netAdapter)) || switchChoices[0];
-    drawSwitchAdapters(prefix, targets.concat(choice.netAdapter));
+    var targets = adapterTargets(prefix);
+    var choices = networkChoices.filter(n => !n.unavailable && (!targets.length || n.target !== '@nat'));
+    var choice = choices.find(n => !targets.includes(n.target)) || choices[0];
+    if (choice && targets.length < 8) drawSwitchAdapters(prefix, targets.concat(choice.target));
 }
 
 function populateAdapters(msg) {
-    switchChoices = msg.externalSwitches || [];
-    drawSwitchAdapters('', extraSwitches(''));
-    drawSwitchAdapters('edit-', extraSwitches('edit-'));
-    var sel = document.getElementById('net-adapter');
-    var selected = sel.value;
-    var hadOptions = sel.options.length > 0;
-    var options = [new Option('(Auto)', '')];
-    (msg.adapters || []).forEach(function(name) {
-        options.push(new Option(name, name));
-    });
-    var defaultIndex = options[msg.defaultAdapter] ? msg.defaultAdapter : 0;
-    (msg.externalSwitches || []).forEach(function(sw) {
-        options.push(new Option(sw.name, sw.netAdapter));
-    });
-    sel.replaceChildren(...options);
-    sel.selectedIndex = defaultIndex;
-    if (hadOptions && options.some(function(opt) { return opt.value === selected; })) sel.value = selected;
-    if (editVmState) setEditAdapter(editVmState.netAdapter);
+    networkChoices = [defaultNetwork];
+    for (const sw of msg.externalSwitches || []) {
+        var managed = sw.kind === 'NAT' || sw.kind === 'Internal';
+        var name = sw.name.replace(/^AppSandbox (NAT|Internal|uplink) - /, '');
+        networkChoices.push({name, target: sw.netAdapter, kind: sw.kind || 'Switch',
+            group: managed ? 'App Sandbox' : 'Other networks'});
+    }
+    for (const nic of msg.hostAdapters || []) {
+        if (!networkChoices.some(n => n.target === nic.netAdapter))
+            networkChoices.push({name: nic.name, target: nic.netAdapter, kind: 'Host adapter',
+                group: 'Other networks', unavailable: !nic.bindable});
+    }
+    for (const [id, group] of [['managed-networks','App Sandbox'], ['external-networks','Other networks']]) {
+        var list = document.getElementById(id);
+        list.replaceChildren();
+        for (const n of networkChoices.filter(n => n.group === group)) {
+            var li = document.createElement('li'), label = document.createElement('span'), type = document.createElement('small');
+            label.textContent = n.name;
+            type.textContent = n.unavailable ? 'No Hyper-V binding' : n.kind;
+            li.append(label, type);
+            list.append(li);
+        }
+    }
+    drawSwitchAdapters('', adapterTargets(''));
+    drawSwitchAdapters('edit-', adapterTargets('edit-'));
+    renderVmTable();
 }
 
-function setEditAdapter(target) {
-    var sel = document.getElementById('edit-net-adapter');
-    var options = Array.from(document.getElementById('net-adapter').options, function(opt) {
-        return opt.cloneNode(true);
-    });
-    sel.replaceChildren(...options);
-    if (target && !options.some(opt => opt.value === target)) {
-        sel.add(new Option('Unavailable (' + target + ')', target));
-    }
-    sel.value = target || '';
+function openNetworkDialog() {
+    var form = document.getElementById('new-network-form');
+    form.reset();
+    document.getElementById('network-error').textContent = '';
+    document.getElementById('new-network-dialog').showModal();
+    document.getElementById('network-name').focus();
 }
+
+document.getElementById('new-network-form').onsubmit = function(event) {
+    event.preventDefault();
+    var name = document.getElementById('network-name').value.trim();
+    var error = document.getElementById('network-error');
+    if (!/^[\p{L}\p{N} _-]{1,48}$/u.test(name)) {
+        error.textContent = 'Use letters, numbers, spaces, underscores or hyphens.';
+        return;
+    }
+    if (networkChoices.some(n => n.group === 'App Sandbox' && n.name.toLowerCase() === name.toLowerCase())) {
+        error.textContent = 'An App Sandbox network already has that name.';
+        return;
+    }
+    this.querySelector('button[type=submit]').disabled = true;
+    error.textContent = 'Creating network...';
+    sendCmd('createSwitch', {name, kind: document.getElementById('network-kind').value});
+};
+
 
 /* ---- Templates ---- */
 
@@ -746,21 +811,6 @@ function hidePassword() {
     document.getElementById('admin-confirm').type = 'password';
 }
 
-function updateNetworkSelector(prefix) {
-    var mode = Number(document.getElementById(prefix + 'net-mode').value);
-    var show = (!hostBridge.isMac && mode === 2) ? '' : 'none';
-    document.getElementById(prefix + 'net-adapter').style.display = show;
-    var label = document.getElementById(prefix + 'net-adapter-label');
-    if (label) label.style.display = show;
-    return show === '';
-}
-
-function onNetModeChange(prefix = '') {
-    updateNetworkSelector(prefix);
-    if (!hostBridge.isMac) sendCmd('getAdapters');
-}
-onNetModeChange();
-
 /* ---- Create VM ---- */
 
 function gatherConfig() {
@@ -784,9 +834,7 @@ function gatherConfig() {
         cpuCores:    document.getElementById('cpu-cores').valueAsNumber,
         gpuMode:     gpu.gpuMode,
         gpuId:       gpu.gpuId,
-        networkMode: hostBridge.isMac ? 1 : parseInt(document.getElementById('net-mode').value),
-        extraSwitches: hostBridge.isMac ? undefined : extraSwitches(''),
-        netAdapter:  hostBridge.isMac ? '' : document.getElementById('net-adapter').value,
+        ...networkConfig(''),
         adminUser:   document.getElementById('admin-user').value.trim(),
         adminPass:   document.getElementById('admin-pass').value,
         adminConfirm: document.getElementById('admin-confirm').value,
@@ -953,8 +1001,7 @@ function openCreateModal() {
     selectTemplate('', templateDefaultLabel());
     document.getElementById('hdd-size').value = 64;
     setGpuSelection('gpu-mode', { gpuMode: 1 });
-    document.getElementById('net-mode').value = '1';
-    drawSwitchAdapters('', []);
+    drawSwitchAdapters('', ['@nat']);
     document.getElementById('admin-user').value = 'user';
     document.getElementById('admin-pass').value = 'test123';
     document.getElementById('admin-confirm').value = 'test123';
@@ -974,7 +1021,7 @@ function openCreateModal() {
     document.getElementById('admin-user-warn').textContent = '';
     document.getElementById('admin-pass-warn').textContent = '';
     checkPasswordMatch();
-    onNetModeChange();
+    if (!hostBridge.isMac) sendCmd('getAdapters');
     applyOsTypeUI();   /* fires updateCreateButtons + revalidateVmName */
 
     document.getElementById('create-vm-overlay').classList.add('active');
@@ -1174,12 +1221,7 @@ function buildRowCells(vm, i, statusTd) {
             hostBridge.isMac && vm.osType === 'windows11'
                 ? 'Windows software rendering (WARP) on the CPU'
                 : 'GPU passed through to the VM via GPU-PV, or None'),
-        makeCell((vm.extraSwitches || []).length
-                ? (vm.networkMode === 0 ? '' : (netNames[vm.networkMode] || 'None') + ' + ') +
-                  vm.extraSwitches.length + ' switch adapter(s)'
-                : netNames[vm.networkMode] || 'None',
-            hostBridge.isMac ? 'NAT (shared networking)'
-                : 'Networking mode: NAT (shared), Adapter or switch (physical adapter or existing Hyper-V switch), Internal (host-only), or None'),
+        makeCell(hostBridge.isMac ? 'NAT' : networkSummary(vm), hostBridge.isMac ? 'Shared networking' : networkSummary(vm)),
     ];
     if (!hostBridge.isMac) cells.push(makeSnapCell(vm, i));
     cells.push(
@@ -1259,7 +1301,7 @@ function renderVmTable() {
             vm.sshEnabled, vm.sshState, vm.sshPort,
             vm.osType, vm.osName, vm.ramMb, vm.hddGb, vm.cpuCores,
             vm.gpuMode, vm.gpuId, vm.gpuName, vm.networkMode,
-            JSON.stringify(vm.extraSwitches || []),
+            networkSummary(vm), vm.netAdapter, JSON.stringify(vm.extraSwitches || []),
             selectedSnap.get(vm.id) || 'current',
             /* Snapshot tree: take/delete/rename/branch must trigger a row rebuild
                so makeSnapCell re-runs. These fields only change on user snapshot
@@ -1399,7 +1441,7 @@ function openEditVmModal(idx) {
         previousFocus: rowCache[vm.id].querySelector('.edit')
     };
     loadVmSettings(vm);
-    onNetModeChange('edit-');
+    if (!hostBridge.isMac) sendCmd('getAdapters');
     updateEditVmModal();
     document.getElementById('edit-vm-overlay').classList.add('active');
     document.getElementById(canEditVm(vm) ? 'edit-ram-size' : 'btn-close-edit-vm').focus();
@@ -1408,16 +1450,13 @@ function openEditVmModal(idx) {
 function loadVmSettings(vm) {
     editVmState.initial = Object.assign({}, vm);
     document.getElementById('edit-open-display').checked = vm.openDisplayOnStart;
-    editVmState.netAdapter = vm.netAdapter || '';
     document.getElementById('edit-ram-size').value = vm.ramMb;
     document.getElementById('edit-ram-size').min = 4096;
     document.getElementById('edit-cpu-cores').value = vm.cpuCores;
     document.getElementById('edit-hdd-size').value = vm.hddGb;
     document.getElementById('edit-hdd-size').min = vm.hddGb;
     setGpuSelection('edit-gpu-mode', vm);
-    document.getElementById('edit-net-mode').value = String(vm.networkMode);
-    setEditAdapter(vm.netAdapter);
-    drawSwitchAdapters('edit-', vm.extraSwitches || []);
+    drawSwitchAdapters('edit-', vmAdapterTargets(vm));
 }
 
 function closeEditVmModal() {
@@ -1446,8 +1485,7 @@ function editVmValues() {
     if (!hostBridge.isMac) {
         values.openDisplayOnStart = document.getElementById('edit-open-display').checked;
         Object.assign(values, selectedGpu('edit-gpu-mode'));
-        values.networkMode = Number(document.getElementById('edit-net-mode').value);
-        values.netAdapter = editVmState.netAdapter;
+        Object.assign(values, networkConfig('edit-', editVmState.initial));
     }
     return values;
 }
@@ -1476,7 +1514,6 @@ function updateEditVmModal() {
     document.getElementById('edit-disk-path').value = vm.diskPath || '';
     if (readOnly) {
         loadVmSettings(vm);
-        updateNetworkSelector('edit-');
         document.getElementById('edit-disk-hint').textContent = '';
         document.getElementById('edit-vm-warn').textContent = 'Settings are read-only. Shut down the VM to make changes.';
         document.getElementById('btn-save-edit-vm').disabled = true;
@@ -1489,13 +1526,13 @@ function updateEditVmModal() {
     disk.min = vm.hddGb;
     if (!hostBridge.isMac) {
         fields.openDisplayOnStart = 'edit-open-display';
-        fields.networkMode = 'edit-net-mode';
-        if (vm.netAdapter !== editVmState.initial.netAdapter) {
-            if (values.netAdapter === (editVmState.initial.netAdapter || '')) {
-                editVmState.netAdapter = vm.netAdapter || '';
-                setEditAdapter(vm.netAdapter);
-            }
-            editVmState.initial.netAdapter = vm.netAdapter;
+        var original = vmAdapterTargets(editVmState.initial);
+        var latest = vmAdapterTargets(vm);
+        if (JSON.stringify(original) !== JSON.stringify(latest)) {
+            if (JSON.stringify(adapterTargets('edit-')) === JSON.stringify(original)) {
+                drawSwitchAdapters('edit-', latest);
+                Object.assign(editVmState.initial, {networkMode: vm.networkMode, netAdapter: vm.netAdapter, extraSwitches: vm.extraSwitches});
+            } else conflict = true;
         }
     }
     Object.keys(fields).forEach(function(field) {
@@ -1509,7 +1546,6 @@ function updateEditVmModal() {
         else input.value = vm[field];
         editVmState.initial[field] = vm[field];
     });
-    updateNetworkSelector('edit-');
     if (!hostBridge.isMac && gpuSelectionValue(vm) !== gpuSelectionValue(editVmState.initial)) {
         if (gpuSelectionValue(values) !== gpuSelectionValue(editVmState.initial) &&
             gpuSelectionValue(values) !== gpuSelectionValue(vm)) conflict = true;
@@ -1555,15 +1591,14 @@ async function saveEditVm() {
     var edits = [];
     var adapterChanged = values.netAdapter !== (draft.initial.netAdapter || '');
     if (values.ramMb !== draft.initial.ramMb) values.ramMb = alignRamMb(values.ramMb);
-    var extra = extraSwitches('edit-');
+    var extra = values.extraSwitches || [];
     var extraChanged = JSON.stringify(extra) !== JSON.stringify(draft.initial.extraSwitches || []);
     if (!hostBridge.isMac && (extraChanged || values.networkMode !== draft.initial.networkMode ||
         (values.networkMode === 2 && adapterChanged))) {
-        var netAdapter = adapterChanged ? values.netAdapter : document.getElementById('edit-net-adapter').value;
         edits.push({
             field: 'networkMode', value: String(values.networkMode),
             extraSwitches: extraChanged ? extra : undefined,
-            netAdapter: values.networkMode === 2 ? netAdapter : undefined
+            netAdapter: values.networkMode === 2 ? values.netAdapter : undefined
         });
     }
     ['ramMb', 'cpuCores', 'openDisplayOnStart'].forEach(function(field) {
@@ -1605,9 +1640,6 @@ async function saveEditVm() {
 
 document.getElementById('edit-vm-overlay').addEventListener('input', updateEditVmModal);
 document.getElementById('edit-vm-overlay').addEventListener('change', updateEditVmModal);
-document.getElementById('edit-net-adapter').addEventListener('change', function() {
-    if (editVmState) editVmState.netAdapter = this.value;
-});
 document.getElementById('edit-ram-size').addEventListener('change', function() {
     if (Number.isInteger(this.valueAsNumber)) this.value = alignRamMb(this.valueAsNumber);
     updateEditVmModal();

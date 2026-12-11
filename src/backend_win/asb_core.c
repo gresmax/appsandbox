@@ -1435,16 +1435,7 @@ static HRESULT connect_primary_network(VmInstance *vm, VmConfig *config,
         }
     }
 
-    if (vm->extra_switches.count) return hr;
-    if (mode == NET_EXTERNAL) {
-        EnterCriticalSection(&g_cs);
-        vm->network_mode = NET_NONE;
-        vm->net_adapter[0] = L'\0';
-        LeaveCriticalSection(&g_cs);
-        save_vm_list();
-    } else if (!creating) {
-        return hr;
-    }
+    if (vm->extra_switches.count || mode == NET_EXTERNAL || !creating) return hr;
     asb_log(L"Warning: Network failed (0x%08X). Continuing without.", hr);
     config->network_mode = NET_NONE;
     ZeroMemory(network_id, sizeof(*network_id));
@@ -3519,10 +3510,8 @@ static BOOL valid_extra_switches(const AsbSwitchList *list)
 {
     if (list->count > ASB_MAX_EXTRA_ADAPTERS) return FALSE;
     for (unsigned i = 0; i < list->count; ++i) {
-        GUID id;
         const wchar_t *s = list->targets[i];
-        if (wcsnlen_s(s, 44) != 43 || !hcn_is_switch_target(s) ||
-            FAILED(hcn_prepare_external_network(&id, s))) return FALSE;
+        if (wcsnlen_s(s, 44) != 43 || !hcn_valid_switch_target(s)) return FALSE;
     }
     return TRUE;
 }

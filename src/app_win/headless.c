@@ -340,15 +340,30 @@ static int append_template_json(char *out,int cap,int pos,AsbTemplateId id)
 
 typedef struct {
     JsonBuilder *json;
+    JsonBuilder *uplinks;
     wchar_t preferred[256];
     int default_index;
 } NetworkAdapterJson;
 
-static void append_network_adapter(const wchar_t *name, int if_type, void *ctx)
+static void append_network_adapter(const wchar_t *name, const GUID *id, int if_type, BOOL bindable, void *ctx)
 {
     NetworkAdapterJson *adapters = ctx;
     JsonBuilder *json = adapters->json;
     (void)if_type;
+    JsonBuilder *uplinks = adapters->uplinks;
+    if (uplinks->cap - uplinks->len > wcslen(name) * 6 + 120) {
+        wchar_t guid[39], target[44];
+        StringFromGUID2(id, guid, ARRAYSIZE(guid));
+        swprintf_s(target, ARRAYSIZE(target), L"uplink:%.36s", guid + 1);
+        CharLowerBuffW(target, 43);
+        if (uplinks->count) jb_append(uplinks, L",");
+        jb_object_begin(uplinks);
+        jb_string(uplinks, L"name", name);
+        jb_string(uplinks, L"netAdapter", target);
+        jb_bool(uplinks, L"bindable", bindable);
+        jb_object_end(uplinks);
+    }
+    if (!bindable) return;
     if (json->cap - json->len <= wcslen(name) * 6 + 128) return;
     if (json->count) jb_append(json, L",");
     jb_append(json, L"\"");
@@ -359,28 +374,36 @@ static void append_network_adapter(const wchar_t *name, int if_type, void *ctx)
         adapters->default_index = json->count;
 }
 
-static void append_external_switch(const wchar_t *name, const wchar_t *target, void *ctx)
+static void append_external_switch(const wchar_t *name, const wchar_t *target, const wchar_t *kind, void *ctx)
 {
     JsonBuilder *json = ctx;
-    if (json->cap - json->len <= wcslen(name) * 6 + wcslen(target) + 32) return;
+    if (json->cap - json->len <= wcslen(name) * 6 + wcslen(target) + 64) return;
     if (json->count) jb_append(json, L",");
     jb_object_begin(json);
     jb_string(json, L"name", name);
     jb_string(json, L"netAdapter", target);
+    jb_string(json, L"kind", kind);
     jb_object_end(json);
 }
 
 void asb_api_append_network_choices(JsonBuilder *json)
 {
     NetworkAdapterJson adapters = {0};
+    wchar_t uplink_buf[8192];
+    JsonBuilder uplinks;
+    jb_init(&uplinks, uplink_buf, ARRAYSIZE(uplink_buf));
+    adapters.uplinks = &uplinks;
     adapters.json = json;
     hcn_default_adapter_name(adapters.preferred, ARRAYSIZE(adapters.preferred));
     jb_array_begin(json, L"adapters");
-    hcn_enum_adapters(append_network_adapter, &adapters);
+    hcn_enum_host_interfaces(append_network_adapter, &adapters);
+    jb_array_end(json);
+    jb_array_begin(json, L"hostAdapters");
+    if (json->cap - json->len > uplinks.len + 128) jb_append(json, uplink_buf);
     jb_array_end(json);
     jb_int(json, L"defaultAdapter", adapters.default_index);
     jb_array_begin(json, L"externalSwitches");
-    hcn_enum_external_switches(append_external_switch, json);
+    hcn_enum_switch_choices(append_external_switch, json);
     jb_array_end(json);
 }
 

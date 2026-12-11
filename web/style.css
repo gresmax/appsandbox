@@ -560,3 +560,31 @@ th.icon-col, td.icon-col {
     color: #888;
     text-align: center;
 }
+
+/* Keep the inventory scrollable without pushing the VM controls or log off screen. */
+#network-section { min-width: 0; }
+.network-scroll { max-height: 25vh; overflow-y: auto; }
+.network-list { list-style: none; }
+.network-list li, #other-networks summary {
+    padding: 5px 10px;
+    min-height: 26px;
+}
+.network-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.network-list li span { overflow-wrap: anywhere; }
+.network-list small { color: var(--text-dim); text-align: right; }
+#other-networks summary { cursor: pointer; color: var(--accent); }
+.adapter-editor, .adapter-list { min-width: 0; display: grid; gap: 6px; }
+.adapter-editor > button { justify-self: start; }
+.adapter-list:empty { display: none; }
+.adapter-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.adapter-row select { width: 100%; min-width: 0; }
+#new-network-dialog {
+    margin: auto; width: min(390px, calc(100vw - 28px)); padding: 18px;
+    color: var(--text); background: var(--bg); border: 1px solid var(--ctrl-border);
+    border-radius: var(--radius); color-scheme: dark;
+}
+#new-network-dialog::backdrop { background: rgb(0 0 0 / 55%); }
+#new-network-form { display: grid; gap: 8px; }
+#new-network-form h3 { margin-bottom: 4px; }
+#new-network-form label { color: var(--text-dim); }
+#new-network-form .field-warn:empty { display: none; }
