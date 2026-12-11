@@ -1058,6 +1058,14 @@ static BOOL confirm_transfer_shutdown(HWND hwnd, AsbVmId id)
     return SUCCEEDED(TaskDialogIndirect(&tdc,&button,NULL,NULL)) && button==IDOK;
 }
 
+static void tray_restore_window(HWND hwnd)
+{
+    ShowWindow(hwnd, IsIconic(hwnd) ? SW_RESTORE : SW_SHOW);
+    SetForegroundWindow(hwnd);
+    webview2_sync_window(hwnd);
+    webview2_focus();
+}
+
 static void tray_show_menu(HWND hwnd)
 {
     HMENU menu = CreatePopupMenu();
@@ -1102,8 +1110,7 @@ static void tray_show_menu(HWND hwnd)
     DestroyMenu(menu);
 
     if (cmd == TRAY_CMD_SHOW) {
-        ShowWindow(hwnd, SW_RESTORE);
-        SetForegroundWindow(hwnd);
+        tray_restore_window(hwnd);
     } else if (cmd == TRAY_CMD_EXIT) {
         DestroyWindow(hwnd);
     } else if (cmd >= TRAY_CMD_STOP_BASE) {
@@ -1742,7 +1749,16 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
 
     case WM_SIZE:
-        webview2_resize(hwnd);
+        webview2_sync_window(hwnd);
+        return 0;
+
+    case WM_WINDOWPOSCHANGED:
+        if (((WINDOWPOS *)lp)->flags & (SWP_SHOWWINDOW | SWP_HIDEWINDOW))
+            webview2_sync_window(hwnd);
+        break;
+
+    case WM_SETFOCUS:
+        webview2_focus();
         return 0;
 
     case WM_MEASUREITEM:
@@ -1948,8 +1964,7 @@ static LRESULT CALLBACK main_wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_TRAYICON:
         if (g_command_depth || asb_api_busy()) return 0;
         if (lp == WM_LBUTTONDBLCLK) {
-            ShowWindow(hwnd, SW_RESTORE);
-            SetForegroundWindow(hwnd);
+            tray_restore_window(hwnd);
         } else if (lp == WM_LBUTTONUP || lp == WM_RBUTTONUP) {
             ++g_command_depth;
             tray_show_menu(hwnd);

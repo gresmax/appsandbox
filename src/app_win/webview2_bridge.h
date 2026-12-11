@@ -37,8 +37,8 @@ void webview2_post(const wchar_t *json);
 /* Flush queued messages. Call when JS signals it is ready. */
 void webview2_flush_queue(void);
 
-/* Resize the WebView2 to fill the parent's client area. */
-void webview2_resize(HWND parent);
+void webview2_sync_window(HWND parent);
+void webview2_focus(void);
 
 /* Clean up WebView2 resources. */
 void webview2_cleanup(void);

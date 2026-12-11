@@ -352,8 +352,7 @@ static HRESULT STDMETHODCALLTYPE CtrlH_Invoke(
     webview2_register_message(webview,&g_msgVtbl,NULL,NULL,NULL,&token);
     register_context_menu(webview);
 
-    /* Resize to fill parent */
-    webview2_resize(g_parent_hwnd);
+    webview2_sync_window(g_parent_hwnd);
 
     /* Navigate to local HTML */
     GetModuleFileNameW(NULL, exe_dir, MAX_PATH);
@@ -510,9 +509,21 @@ void webview2_flush_queue(void)
     g_queue_count = 0;
 }
 
-void webview2_resize(HWND parent)
+void webview2_sync_window(HWND parent)
 {
-    webview2_resize_controller(g_controller,parent);
+    if (!g_controller) return;
+    BOOL visible = IsWindowVisible(parent) && !IsIconic(parent);
+    if (visible) {
+        webview2_resize_controller(g_controller, parent);
+        g_controller->lpVtbl->NotifyParentWindowPositionChanged(g_controller);
+    }
+    g_controller->lpVtbl->put_IsVisible(g_controller, visible);
+}
+
+void webview2_focus(void)
+{
+    if (g_controller && IsWindowVisible(g_parent_hwnd) && !IsIconic(g_parent_hwnd))
+        g_controller->lpVtbl->MoveFocus(g_controller, COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
 }
 
 void webview2_cleanup(void)
