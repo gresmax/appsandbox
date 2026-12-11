@@ -74,6 +74,7 @@ typedef void (*HcnSwitchCallback)(const wchar_t *name, const wchar_t *target, vo
 ASB_API void hcn_enum_external_switches(HcnSwitchCallback cb, void *ctx);
 typedef void (*HcnSwitchChoiceCallback)(const wchar_t *name, const wchar_t *target, const wchar_t *kind, void *ctx);
 ASB_API void hcn_enum_switch_choices(HcnSwitchChoiceCallback cb, void *ctx);
+ASB_API HRESULT hcn_delete_named_switch(const wchar_t *target);
 ASB_API HRESULT hcn_create_named_switch(const wchar_t *name, BOOL internal);
 BOOL hcn_valid_switch_target(const wchar_t *target);
 BOOL hcn_is_switch_target(const wchar_t *target);

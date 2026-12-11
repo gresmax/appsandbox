@@ -571,6 +571,7 @@ th.icon-col, td.icon-col {
 }
 .network-list li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .network-list li span { overflow-wrap: anywhere; }
+.network-list li > span { flex: 1; }
 .network-list small { color: var(--text-dim); text-align: right; }
 #other-networks summary { cursor: pointer; color: var(--accent); }
 .adapter-editor, .adapter-list { min-width: 0; display: grid; gap: 6px; }

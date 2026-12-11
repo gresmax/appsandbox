@@ -1181,6 +1181,35 @@ static BOOL json_vm_index(const wchar_t *json, int *idx)
     return *idx >= 0;
 }
 
+static void delete_switch(const wchar_t *json)
+{
+    wchar_t target[44], message[384];
+    if (!api_json_get_string(json, L"target", target, ARRAYSIZE(target)) ||
+        wcslen(target) != 43 || _wcsnicmp(target, L"switch:", 7)) return;
+    /* UI and headless VM configuration edits are dispatched on this same thread. */
+    wchar_t braced[48];
+    swprintf_s(braced, ARRAYSIZE(braced), L"switch:{%s}", target + 7);
+    for (int i = 0; i < asb_vm_count(); ++i) {
+        VmInstance *vm = asb_vm_instance(asb_vm_get(i));
+        BOOL used = vm->network_mode == NET_EXTERNAL &&
+            (!_wcsicmp(vm->net_adapter, target) || !_wcsicmp(vm->net_adapter, braced));
+        for (unsigned j = 0; j < vm->extra_switches.count && !used; ++j)
+            used = !_wcsicmp(vm->extra_switches.targets[j], target);
+        if (used) {
+            swprintf_s(message, ARRAYSIZE(message), L"Disconnect this network from %s before deleting it.", vm->name);
+            ui_show_alert(message);
+            return;
+        }
+    }
+    HRESULT hr = hcn_delete_named_switch(target);
+    send_adapters();
+    if (hr == HRESULT_FROM_WIN32(ERROR_BUSY)) ui_show_alert(L"Disconnect the attached devices before deleting this network.");
+    else if (FAILED(hr)) {
+        swprintf_s(message, ARRAYSIZE(message), L"Windows could not delete the network (0x%08X).", hr);
+        ui_show_alert(message);
+    }
+}
+
 static DWORD WINAPI create_switch_thread(void *arg)
 {
     wchar_t *request = arg, name[49], type[16];
@@ -1214,6 +1243,8 @@ static void handle_webview2_message(const wchar_t *json)
         if (!asb_api_start(g_hInstance, g_hwnd_main))
             ui_show_alert(L"The local API could not start. See headless.log for details.");
         send_full_state();
+    } else if (wcscmp(action, L"deleteSwitch") == 0) {
+        delete_switch(json);
     } else if (wcscmp(action, L"createSwitch") == 0) {
         wchar_t *copy = _wcsdup(json);
         HANDLE thread = copy ? CreateThread(NULL, 0, create_switch_thread, copy, 0, NULL) : NULL;

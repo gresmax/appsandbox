@@ -476,6 +476,64 @@ HRESULT hcn_create_nat_network(GUID *network_id)
     return hr;
 }
 
+static HRESULT run_switch_command(const wchar_t *script)
+{
+    wchar_t exe[MAX_PATH], cmd[1024];
+    if (!GetSystemDirectoryW(exe, ARRAYSIZE(exe)) ||
+        wcscat_s(exe, ARRAYSIZE(exe), L"\\WindowsPowerShell\\v1.0\\powershell.exe")) return E_FAIL;
+    swprintf_s(cmd, ARRAYSIZE(cmd), L"\"%s\" -NoLogo -NoProfile -NonInteractive -Command "
+        L"\"$ErrorActionPreference='Stop'; %s\"", exe, script);
+    STARTUPINFOW si = {sizeof(si)};
+    PROCESS_INFORMATION pi;
+    if (!CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
+        return HRESULT_FROM_WIN32(GetLastError());
+    CloseHandle(pi.hThread);
+    DWORD code = 1;
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess);
+    return code == ERROR_BUSY ? HRESULT_FROM_WIN32(ERROR_BUSY) : code ? E_FAIL : S_OK;
+}
+
+ASB_API HRESULT hcn_delete_named_switch(const wchar_t *target)
+{
+    GUID id;
+    wchar_t name[256], guid[37], query[192];
+    const wchar_t *kind;
+    if (!target || _wcsnicmp(target, switch_prefix, 7) || !parse_external_switch_target(target, &id))
+        return E_INVALIDARG;
+    HRESULT hr = hcn_query_external_switch(&id, name, ARRAYSIZE(name), &kind);
+    if (FAILED(hr)) return hr;
+    if (wcscmp(kind, L"NAT") && wcscmp(kind, L"Internal")) return E_ACCESSDENIED;
+
+    guid_to_string(&id, guid, ARRAYSIZE(guid));
+    PFN_HcnEnumerateNetworks enum_endpoints = (PFN_HcnEnumerateNetworks)GetProcAddress(g_hcn_dll, "HcnEnumerateEndpoints");
+    if (!enum_endpoints || !pfnDeleteNet) return E_NOTIMPL;
+    swprintf_s(query, ARRAYSIZE(query),
+        L"{\"SchemaVersion\":{\"Major\":2,\"Minor\":0},\"Filter\":\"{\\\"VirtualNetwork\\\":\\\"%s\\\"}\"}", guid);
+    PWSTR endpoints = NULL;
+    hr = enum_endpoints(query, &endpoints, NULL);
+    if (SUCCEEDED(hr)) {
+        ApiJson json;
+        ApiJsonToken token;
+        if (!endpoints || !api_json_parse(&json, endpoints, &token, 1) || token.type != API_JSON_ARRAY)
+            hr = HRESULT_FROM_WIN32(ERROR_BUSY);
+    }
+    CoTaskMemFree(endpoints);
+    if (FAILED(hr)) return hr;
+
+    if (!wcscmp(kind, L"Internal")) {
+        wchar_t script[512];
+        swprintf_s(script, ARRAYSIZE(script),
+            L"$s=Get-VMSwitch -Id '%s'; "
+            L"if ($s.SwitchType -ne 'Internal' -or $s.Name -notlike 'AppSandbox Internal - *') {exit 1}; "
+            L"if (Get-VMNetworkAdapter -All | Where-Object { !$_.IsManagementOs -and $_.SwitchId -eq $s.Id }) {exit 170}; "
+            L"Remove-VMSwitch -VMSwitch $s -Force", guid);
+        return run_switch_command(script);
+    }
+    return pfnDeleteNet(&id, NULL);
+}
+
 /* Internal Hyper-V switches include a management-OS port. Creating a bare
    HCN "Internal" network alone does not provision that port. */
 ASB_API HRESULT hcn_create_named_switch(const wchar_t *name, BOOL internal)
@@ -487,22 +545,9 @@ ASB_API HRESULT hcn_create_named_switch(const wchar_t *name, BOOL internal)
     for (size_t i = 0; i < len; ++i)
         if (!(classes[i] & (C1_ALPHA | C1_DIGIT)) && !wcschr(L" _-", name[i])) return E_INVALIDARG;
     if (internal) {
-        wchar_t exe[MAX_PATH], cmd[1024];
-        if (!GetSystemDirectoryW(exe, ARRAYSIZE(exe)) ||
-            wcscat_s(exe, ARRAYSIZE(exe), L"\\WindowsPowerShell\\v1.0\\powershell.exe")) return E_FAIL;
-        swprintf_s(cmd, ARRAYSIZE(cmd),
-            L"\"%s\" -NoLogo -NoProfile -NonInteractive -Command "
-            L"\"$ErrorActionPreference='Stop'; New-VMSwitch -Name 'AppSandbox Internal - %s' -SwitchType Internal | Out-Null\"", exe, name);
-        STARTUPINFOW si = {sizeof(si)};
-        PROCESS_INFORMATION pi;
-        if (!CreateProcessW(exe, cmd, NULL, NULL, FALSE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi))
-            return HRESULT_FROM_WIN32(GetLastError());
-        CloseHandle(pi.hThread);
-        DWORD code = 1;
-        WaitForSingleObject(pi.hProcess, INFINITE);
-        GetExitCodeProcess(pi.hProcess, &code);
-        CloseHandle(pi.hProcess);
-        return code ? E_FAIL : S_OK;
+        wchar_t script[256];
+        swprintf_s(script, ARRAYSIZE(script), L"New-VMSwitch -Name 'AppSandbox Internal - %s' -SwitchType Internal | Out-Null", name);
+        return run_switch_command(script);
     }
     GUID id;
     HRESULT hr = CoCreateGuid(&id);

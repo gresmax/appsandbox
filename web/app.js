@@ -469,6 +469,17 @@ function populateAdapters(msg) {
             label.textContent = n.name;
             type.textContent = n.unavailable ? 'No Hyper-V binding' : n.kind;
             li.append(label, type);
+            if (n.group === 'App Sandbox' && n.target !== defaultNetwork.target) {
+                var remove = document.createElement('button');
+                remove.type = 'button';
+                remove.textContent = 'Delete';
+                remove.setAttribute('aria-label', 'Delete network ' + n.name);
+                remove.onclick = async function() {
+                    if (await showModal('Delete network', 'Delete the ' + n.kind + ' switch “' + n.name + '”?', 'Delete'))
+                        sendCmd('deleteSwitch', {target: n.target});
+                };
+                li.append(remove);
+            }
             list.append(li);
         }
     }
