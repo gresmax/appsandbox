@@ -1169,12 +1169,15 @@ function buildRowCells(vm, i, statusTd) {
         agentTd,
         makeCell(vm.cpuCores, 'Number of virtual CPU cores assigned to this VM'),
         makeCell(vm.ramMb + ' MB', 'Memory allocated to this VM, in megabytes'),
-        makeCell(vm.hddGb + ' GB', 'Virtual disk size, in gigabytes'),
+        makeCell(vm.hddGb > 0 ? vm.hddGb + ' GB' : 'Unknown', 'Virtual disk size, in gigabytes'),
         makeCell(vm.gpuName || (vm.gpuMode === 1 ? 'Default GPU' : 'None'),
             hostBridge.isMac && vm.osType === 'windows11'
                 ? 'Windows software rendering (WARP) on the CPU'
                 : 'GPU passed through to the VM via GPU-PV, or None'),
-        makeCell(netNames[vm.networkMode] || 'None',
+        makeCell((vm.extraSwitches || []).length
+                ? (vm.networkMode === 0 ? '' : (netNames[vm.networkMode] || 'None') + ' + ') +
+                  vm.extraSwitches.length + ' switch adapter(s)'
+                : netNames[vm.networkMode] || 'None',
             hostBridge.isMac ? 'NAT (shared networking)'
                 : 'Networking mode: NAT (shared), Adapter or switch (physical adapter or existing Hyper-V switch), Internal (host-only), or None'),
     ];
@@ -1256,6 +1259,7 @@ function renderVmTable() {
             vm.sshEnabled, vm.sshState, vm.sshPort,
             vm.osType, vm.osName, vm.ramMb, vm.hddGb, vm.cpuCores,
             vm.gpuMode, vm.gpuId, vm.gpuName, vm.networkMode,
+            JSON.stringify(vm.extraSwitches || []),
             selectedSnap.get(vm.id) || 'current',
             /* Snapshot tree: take/delete/rename/branch must trigger a row rebuild
                so makeSnapCell re-runs. These fields only change on user snapshot

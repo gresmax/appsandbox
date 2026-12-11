@@ -777,6 +777,7 @@ static BOOL save_vm_list(void)
         fwprintf(f, L"ImagePath=%s\n", VM_AT(i).image_path);
         fwprintf(f, L"VhdxPath=%s\n", VM_AT(i).vhdx_path);
         fwprintf(f, L"RamMB=%lu\n", VM_AT(i).ram_mb);
+        fwprintf(f, L"HddGB=%lu\n", VM_AT(i).hdd_gb);
         fwprintf(f, L"CpuCores=%lu\n", VM_AT(i).cpu_cores);
         fwprintf(f, L"GpuMode=%d\n", VM_AT(i).gpu_mode);
         fwprintf(f, L"GpuName=%s\n", VM_AT(i).gpu_name);
