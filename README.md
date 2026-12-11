@@ -1,7 +1,19 @@
-<img width="1028" height="446" alt="App Sandbox" src="https://github.com/user-attachments/assets/f66dcaff-201e-4cf5-8e23-bc480338f353" />
-
-
 # App Sandbox
+
+## Changes in this fork
+
+These are the additions and fixes on `gresmax/appsandbox` compared with the [upstream App Sandbox revision merged into this branch](https://github.com/jamesstringer90/appsandbox/tree/e4622a95b277f9910040b6f9108d2f9b05c9b51c).
+
+- **Hyper-V networking.** On Windows hosts, connect VMs to existing private or internal switches. Add up to seven switch adapters alongside the primary adapter when creating a VM or editing a stopped one. The VM list counts the extra adapters even when the primary network is set to **None**. The updated Windows and Linux guest agents use the primary adapter's MAC address when configuring NAT on a VM with multiple adapters. [Network setup](#multiple-network-adapters-on-windows)
+- **Windows edition selection.** Choose an edition from the installation ISO when creating a Windows VM or template. Clones inherit the template's edition. [Edition selection](#choose-a-windows-edition)
+- **VM settings and storage.** Inspect settings while a VM is running, see the active VHDX path, and expand an installed VM's disk while it is stopped and has no snapshots or branches. The manager saves the disk capacity and displays **Unknown** if the size is unavailable. [Disk settings](#expand-an-existing-vm-disk-on-windows)
+- **Virtual display refresh rates.** The custom Windows guest display driver offers 50, 60, 120 and 144 Hz. In fixed-resolution mode, the updated guest display helper restores the selected rate after a restart. [Display setup](#virtual-display-refresh-rate-on-windows)
+- **Viewer startup.** Choose whether each VM opens its display window at startup. New Windows Test Mode VMs start with the viewer closed, including during installation. The monitor button opens it on demand. [Viewer settings](#start-a-vm-with-the-viewer-closed-on-windows)
+- **System tray.** Restoring the Windows manager from the tray also restores the WebView's visibility, size and input focus, fixing the blank, unresponsive window.
+- **Guest agent compatibility.** The Windows manager accepts older agents that include their version in the initial greeting, including v0.1.14. Their connection and SSH proxy work after a manager upgrade.
+- **API and MCP.** On Windows hosts, use `extraSwitches` for additional adapters, `windowsImageIndex` for the ISO edition, and `openDisplayOnStart` for the saved viewer preference. Pass `openDisplay` to override that preference for one boot. [API reference](tools/headless-api/README.md)
+
+<img width="1028" height="446" alt="App Sandbox" src="https://github.com/user-attachments/assets/f66dcaff-201e-4cf5-8e23-bc480338f353" />
 
 App Sandbox is a virtual machine app for Windows and macOS that's focused on performance and ease of use.
 
