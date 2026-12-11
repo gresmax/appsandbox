@@ -13,7 +13,7 @@ These are the additions and fixes on `gresmax/appsandbox` compared with the [ups
 - **Guest agent compatibility.** The Windows manager accepts older agents that include their version in the initial greeting, including v0.1.14. Their connection and SSH proxy work after a manager upgrade.
 - **API and MCP.** On Windows hosts, use `extraSwitches` for additional adapters, `windowsImageIndex` for the ISO edition, and `openDisplayOnStart` for the saved viewer preference. Pass `openDisplay` to override that preference for one boot. [API reference](tools/headless-api/README.md)
 
-<img width="1028" height="446" alt="App Sandbox" src="https://github.com/user-attachments/assets/f66dcaff-201e-4cf5-8e23-bc480338f353" />
+![Windows manager showing example VMs, Default NAT, an internal switch, and external adapters](docs/images/windows-manager.png)
 
 App Sandbox is a virtual machine app for Windows and macOS that's focused on performance and ease of use.
 
