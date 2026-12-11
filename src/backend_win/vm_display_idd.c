@@ -1866,7 +1866,7 @@ static UINT idd_monitor_refresh(HWND hwnd)
     if (!GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), (MONITORINFO *)&monitor))
         return refresh;
     if (EnumDisplaySettingsW(monitor.szDevice, ENUM_CURRENT_SETTINGS, &settings))
-        refresh = settings.dmDisplayFrequency;
+        refresh = asb_virtual_display_refresh(settings.dmDisplayFrequency);
     return refresh >= DISPLAY_MIN_REFRESH ? min(refresh, DISPLAY_MAX_REFRESH) : 60;
 }
 

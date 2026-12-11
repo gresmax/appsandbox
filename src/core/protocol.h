@@ -79,6 +79,9 @@ typedef struct {
 #define DISPLAY_MIN_REFRESH   24u
 #define DISPLAY_MAX_REFRESH   120u
 
+/* A 50 Hz host monitor uses the virtual display's default timing. */
+static inline unsigned asb_virtual_display_refresh(unsigned hz) { return hz == 50 ? 60 : hz; }
+
 #pragma pack(push, 1)
 typedef struct {
     uint32_t magic;

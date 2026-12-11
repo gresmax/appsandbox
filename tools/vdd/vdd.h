@@ -116,7 +116,7 @@ static const ResolutionEntry g_SupportedResolutions[] = {
 
 static const UINT g_NumResolutions = ARRAYSIZE(g_SupportedResolutions);
 static constexpr UINT VDD_MAX_FIXED_REFRESH = 144;
-static const UINT g_SupportedRefreshRates[] = { 60, 50, 120, VDD_MAX_FIXED_REFRESH };
+static const UINT g_SupportedRefreshRates[] = { 60, 120, VDD_MAX_FIXED_REFRESH };
 static const UINT VDD_MAX_MODES = g_NumResolutions * ARRAYSIZE(g_SupportedRefreshRates) + 1;
 static const UINT VDD_EDID_BYTES = 128 * (2 + (VDD_MAX_MODES + 4) / 5);
 

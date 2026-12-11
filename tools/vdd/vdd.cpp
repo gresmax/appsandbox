@@ -1845,7 +1845,7 @@ static void VddUpdateDisplay(VDD_DEVICE_CONTEXT* ctx)
         matchWindow = request.slot == DISPLAY_SIZE_WINDOW;
         width = request.width;
         height = request.height;
-        refresh = matchWindow && request.handle ? (UINT)request.handle : 60;
+        refresh = matchWindow && request.handle ? asb_virtual_display_refresh((UINT)request.handle) : 60;
         recreate = refresh != mon->modes[0].refresh || matchWindow != mon->matchWindow ||
             (matchWindow && (width != mon->modes[0].width || height != mon->modes[0].height));
     } else if ((!memory && !available && (mon->matchWindow || refresh > 60)) || (!fullModes &&
