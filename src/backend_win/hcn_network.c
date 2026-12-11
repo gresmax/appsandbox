@@ -538,33 +538,16 @@ ASB_API HRESULT hcn_delete_named_switch(const wchar_t *target)
    HCN "Internal" network alone does not provision that port. */
 ASB_API HRESULT hcn_create_named_switch(const wchar_t *name, BOOL internal)
 {
+    if (!internal) return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
     size_t len = wcsnlen_s(name, 49);
     if (!len || len > 48 || name[0] == L' ' || name[len - 1] == L' ') return E_INVALIDARG;
     WORD classes[48];
     if (!GetStringTypeW(CT_CTYPE1, name, (int)len, classes)) return E_INVALIDARG;
     for (size_t i = 0; i < len; ++i)
         if (!(classes[i] & (C1_ALPHA | C1_DIGIT)) && !wcschr(L" _-", name[i])) return E_INVALIDARG;
-    if (internal) {
-        wchar_t script[256];
-        swprintf_s(script, ARRAYSIZE(script), L"New-VMSwitch -Name 'AppSandbox Internal - %s' -SwitchType Internal | Out-Null", name);
-        return run_switch_command(script);
-    }
-    GUID id;
-    HRESULT hr = CoCreateGuid(&id);
-    if (FAILED(hr) || !pfnCreateNet) return FAILED(hr) ? hr : E_NOT_VALID_STATE;
-    /* HCN NetworkFlags: EnableDnsProxy | EnableDhcpServer | EnablePersistent.
-       An ICS network without DHCP leaves ordinary VM guests with only APIPA. */
-    const unsigned flags = 1u | 2u | 16u;
-    wchar_t settings[512];
-    swprintf_s(settings, ARRAYSIZE(settings),
-        L"{\"SchemaVersion\":{\"Major\":2,\"Minor\":0},\"Name\":\"AppSandbox NAT - %s\",\"Type\":\"ICS\",\"Flags\":%u}", name, flags);
-    void *network = NULL;
-    PWSTR error = NULL;
-    hr = pfnCreateNet(&id, settings, &network, &error);
-    if (error && FAILED(hr)) ui_log(L"Create network: %s", error);
-    CoTaskMemFree(error);
-    if (network) pfnCloseNet(network);
-    return hr;
+    wchar_t script[256];
+    swprintf_s(script, ARRAYSIZE(script), L"New-VMSwitch -Name 'AppSandbox Internal - %s' -SwitchType Internal | Out-Null", name);
+    return run_switch_command(script);
 }
 
 HRESULT hcn_create_internal_network(GUID *network_id)

@@ -1216,8 +1216,8 @@ static DWORD WINAPI create_switch_thread(void *arg)
     HRESULT hr = E_INVALIDARG;
     if (api_json_get_string(request, L"name", name, ARRAYSIZE(name)) &&
         api_json_get_string(request, L"kind", type, ARRAYSIZE(type)) &&
-        (!wcscmp(type, L"NAT") || !wcscmp(type, L"Internal")))
-        hr = hcn_create_named_switch(name, !wcscmp(type, L"Internal"));
+        !wcscmp(type, L"Internal"))
+        hr = hcn_create_named_switch(name, TRUE);
     free(request);
     PostMessageW(g_hwnd_main, WM_SWITCH_CREATED, (WPARAM)hr, 0);
     return 0;

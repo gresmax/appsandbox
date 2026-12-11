@@ -453,7 +453,7 @@ function populateAdapters(msg) {
     for (const sw of msg.externalSwitches || []) {
         var managed = sw.kind === 'NAT' || sw.kind === 'Internal';
         var name = sw.name.replace(/^AppSandbox (NAT|Internal|uplink) - /, '');
-        networkChoices.push({name, target: sw.netAdapter, kind: sw.kind || 'Switch',
+        networkChoices.push({name, target: sw.netAdapter, kind: sw.kind || 'Switch', unavailable: sw.kind === 'NAT',
             group: managed ? 'App Sandbox' : 'Other networks'});
     }
     for (const nic of msg.hostAdapters || []) {
@@ -467,7 +467,8 @@ function populateAdapters(msg) {
         for (const n of networkChoices.filter(n => n.group === group)) {
             var li = document.createElement('li'), label = document.createElement('span'), type = document.createElement('small');
             label.textContent = n.name;
-            type.textContent = n.unavailable ? 'No Hyper-V binding' : n.kind;
+            type.textContent = n.kind === 'NAT' && n.target !== defaultNetwork.target ? 'Legacy NAT' :
+                n.unavailable ? 'No Hyper-V binding' : n.kind;
             li.append(label, type);
             if (n.group === 'App Sandbox' && n.target !== defaultNetwork.target) {
                 var remove = document.createElement('button');
@@ -510,7 +511,7 @@ document.getElementById('new-network-form').onsubmit = function(event) {
     }
     this.querySelector('button[type=submit]').disabled = true;
     error.textContent = 'Creating network...';
-    sendCmd('createSwitch', {name, kind: document.getElementById('network-kind').value});
+    sendCmd('createSwitch', {name, kind: 'Internal'});
 };
 
 

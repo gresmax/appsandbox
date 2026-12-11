@@ -57,14 +57,9 @@
 </section>
 <dialog id="new-network-dialog" aria-labelledby="new-network-title">
     <form id="new-network-form">
-        <h3 id="new-network-title">New network</h3>
+        <h3 id="new-network-title">New internal network</h3>
         <label for="network-name">Name</label>
         <input id="network-name" type="text" maxlength="48" required autocomplete="off">
-        <label for="network-kind">Switch type</label>
-        <select id="network-kind">
-            <option value="NAT">NAT (share the host connection)</option>
-            <option value="Internal">Internal (host and attached guests only)</option>
-        </select>
         <span class="field-warn" id="network-error" role="status"></span>
         <div class="modal-buttons"><button type="button" onclick="this.closest('dialog').close()">Cancel</button>
             <button type="submit" class="primary">Create network</button></div>
