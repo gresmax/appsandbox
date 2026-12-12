@@ -4,6 +4,7 @@
 
 These are the additions and fixes on `gresmax/appsandbox` compared with the [upstream App Sandbox revision merged into this branch](https://github.com/jamesstringer90/appsandbox/tree/e4622a95b277f9910040b6f9108d2f9b05c9b51c).
 
+- **Experimental QEMU checks for Windows 11.** [Run the AMD nesting test](tools/qemu-windows/) to execute an inner guest through WHPX and optionally check VirGL capability. The Windows manager still uses HCS. Shared RTX access through QEMU is unresolved.
 - **Windows networking.** **Default NAT** shares the host connection. Create and delete internal switches from **Networks**. Both VM dialogs use one adapter list for App Sandbox networks, existing Hyper-V switches and compatible host adapters. Existing VM connections keep their saved switch IDs and MAC addresses. [Network setup](#multiple-network-adapters-on-windows)
 - **Windows edition selection.** Choose an edition from the installation ISO when creating a Windows VM or template. Clones inherit the template's edition. [Edition selection](#choose-a-windows-edition)
 - **VM settings and storage.** Inspect settings while a VM is running, see the active VHDX path, and expand an installed VM's disk while it is stopped and has no snapshots or branches. The manager saves the disk capacity and displays **Unknown** if the size is unavailable. [Disk settings](#expand-an-existing-vm-disk-on-windows)
