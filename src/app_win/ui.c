@@ -789,19 +789,6 @@ static void do_connect_idd(int idx)
     asb_events_changed();
 }
 
-/* User-initiated Connect: open BOTH the IDD display and the RDP
-   basic-session display side-by-side.
-     - IDD renders the in-VM agent's captured framebuffer (Windows: VDD,
-       Linux: appsandbox-display via vsock :2). Empty until the agent
-       comes online.
-     - RDP renders the Hyper-V Video adapter framebuffer via vmwp.exe's
-       BasicSession named pipe. Works from BIOS / GRUB onward, no guest
-       cooperation needed. Crucial for debugging install / first boot —
-       you can watch cloud-init, kernel messages, GDM coming up.
-   Both windows are independent; either can be closed manually. The
-   automatic RDP -> IDD switching handlers (WM_VM_AGENT_ONLINE,
-   WM_VM_HYPERV_VIDEO_OFF) keep using the per-display functions so they
-   can close one without re-opening the other. */
 static void do_connect_vm(int idx)
 {
     VmInstance *vm;
@@ -810,12 +797,12 @@ static void do_connect_vm(int idx)
     vm = asb_vm_instance(asb_vm_get(idx));
     if (!vm || !vm->running) return;
     asb_vm_set_display_suppressed((AsbVm)vm, FALSE);
-    /* Direct ISO->VHDX flow boots straight into the configured rootfs with
-       IDD live from the start, so the RDP fallback window is no longer
-       needed. do_connect_rdp() + vm_display.c stay on disk as reference
-       for the RDP-over-named-pipe pattern but are no longer invoked.
-       The g_displays[]/safe_destroy_rdp cleanup paths remain inert
-       because nothing populates the slots. */
+    /* Only offer Basic Session during early boot. WM_VM_AGENT_ONLINE
+       transitions an open console to IDD once the guest is ready. */
+    if (vm->firmware_console && !vm->agent_online) {
+        do_connect_rdp(idx);
+        return;
+    }
     do_connect_idd(idx);
 }
 
@@ -823,8 +810,9 @@ BOOL ui_display_is_open(UINT64 id)
 {
     int i;
     for (i = 0; i < ASB_MAX_VMS; ++i)
-        if (g_display_vm_ids[i] == id && g_idd_displays[i])
-            return vm_display_idd_is_open(g_idd_displays[i]);
+        if (g_display_vm_ids[i] == id)
+            return (g_displays[i] && vm_display_is_open(g_displays[i])) ||
+                   (g_idd_displays[i] && vm_display_idd_is_open(g_idd_displays[i]));
     return FALSE;
 }
 BOOL ui_display_open(UINT64 id)
@@ -836,8 +824,10 @@ BOOL ui_display_open(UINT64 id)
     if (!vm) return FALSE;
     do_connect_vm(asb_vm_index((AsbVm)vm));
     for (i = 0; i < ASB_MAX_VMS; ++i)
-        if (g_display_vm_ids[i] == id && g_idd_displays[i])
-            return vm_display_idd_is_active(g_idd_displays[i]);
+        if (g_display_vm_ids[i] == id)
+            /* Basic Session creates its window on a separate thread. */
+            return g_displays[i] != NULL ||
+                   (g_idd_displays[i] && vm_display_idd_is_active(g_idd_displays[i]));
     return FALSE;
 }
 BOOL ui_display_is_fullscreen(UINT64 id)

@@ -11,6 +11,15 @@ The guest still uses Hyper-V. Its firmware vendor, serial numbers, UUID,
 devices and hypervisor remain unchanged. Other software can still identify
 the guest as virtualized.
 
+## Firmware console
+
+For an existing Windows guest, shut down the guest and exit the manager.
+Back up `%ProgramData%\AppSandbox\vms.cfg` and add `FirmwareConsole=1` to
+that guest's `[VM]` section. Restart the GUI manager. Open the viewer during
+boot to see the firmware via Hyper-V Basic Session. The named pipe is
+restricted to the manager account. Remove the setting when finished.
+The option does not change automatic viewer startup or Secure Boot policy.
+
 ## Build on the Windows host
 
 Build the complete App Sandbox solution as usual. This optional x64 EFI
@@ -24,7 +33,36 @@ git -C out/edk2 sparse-checkout set MdePkg/Include
 ./tools/smbios/Build.ps1 -Edk2 out/edk2 -Thumbprint $thumbprint
 ```
 
-## Configure one guest
+## Secure Boot experiment
+
+The direct boot instructions below are for a guest with Secure Boot off.
+For the Secure Boot experiment keep the MicrosoftWindows template and leave
+both `DisableSecureBoot` and `TestMode` unset. Keep the existing Windows
+boot entry and VM guest state file. The firmware console is optional.
+
+The test environment uses Microsoft's third-party UEFI CA 2023 in addition
+to the existing Windows certificates. Check guest event 1045 and the actual
+firmware database before testing. This CA widens the guest's trust to
+third-party EFI applications signed by Microsoft. See the
+[Microsoft servicing guide](https://support.microsoft.com/en-us/servicing/os/secure-boot/2026/03/secure-boot-troubleshooting-guide).
+
+Debian 13's Microsoft-signed shim 16.1 and matching MokManager were tested
+in a separate guest EFI directory. The locally signed model application
+occupies shim's default second-stage filename, `grubx64.efi`, in that
+directory only. It includes a read-only `.sbat` section for shim's
+[revocation checks](https://github.com/rhboot/shim/blob/main/SBAT.md).
+The local development certificate is not trusted by the Windows template.
+The owner must verify the exact EFI image digest in MokManager before
+authorizing that build. The Authenticode SHA-256 digest differs from the
+whole-file hash printed by Get-FileHash. Rebuilds can change both.
+
+After a cold boot run [Test-SecureModel.ps1](Test-SecureModel.ps1) in an
+elevated PowerShell session inside the guest. It checks firmware Secure Boot
+status, both Windows model fields and the raw SMBIOS bytes. Windows merely
+starting after a one-time boot selection is insufficient evidence, because
+the firmware can fall back to Windows Boot Manager.
+
+## Configure one guest for direct boot
 
 Guest Secure Boot normally rejects locally signed EFI programs. Disabling it
 reduces guest boot protection. Check the guest BitLocker status and recovery

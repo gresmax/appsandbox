@@ -1896,7 +1896,8 @@ static int handle_request(PHTTP_REQUEST req)
                    agent's latched idd_status (display driver up). It never probes the
                    frame channel, so the check itself can't steal the single consumer
                    slot or blank the display the way a connect-test would. */
-                if (!asb_vm_idd_ready(vm)) {
+                if (!(g_gui_hwnd && v->firmware_console && !v->agent_online) &&
+                    !asb_vm_idd_ready(vm)) {
                     send_err(req->RequestId, 409, "Conflict", "display_not_ready",
                              "the VM's virtual display driver is not up yet; retry shortly");
                     return 0;

@@ -2,6 +2,14 @@
 #include <Uefi.h>
 #include <Protocol/Smbios.h>
 
+// shim validates the second stage against its SBAT revocation policy.
+// Keep the component ID stable and increment its generation on revocation.
+#pragma section(".sbat", read)
+__declspec(allocate(".sbat")) const CHAR8 AsbSbat[] =
+    "sbat,1,SBAT Version,sbat,1,https://github.com/rhboot/shim/blob/main/SBAT.md\n"
+    "appsandbox.model,1,App Sandbox,appsandbox-model,1,https://github.com/gresmax/appsandbox\n";
+#pragma comment(linker, "/include:AsbSbat")
+
 static EFI_GUID smbiosGuid = EFI_SMBIOS_PROTOCOL_GUID;
 static CHAR8 model[] = "App Sandbox x64";
 

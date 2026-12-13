@@ -344,6 +344,12 @@ branch indices must be integers within the operation's supported range.
 
 ## Viewers and screenshots
 
+The Windows GUI manager supports opening a guest's Basic Session console
+with `display_open` before the guest agent connects if the VM has
+`FirmwareConsole=1`. The console is interactive locally. MCP screenshots
+and desktop input still need the guest components. The standalone headless
+manager retains its normal display readiness check.
+
 | Python method | Result or effect |
 |---|---|
 | `display_status(name)` | `{open, ready}` without opening a viewer |

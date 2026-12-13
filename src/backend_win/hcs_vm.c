@@ -1039,7 +1039,7 @@ BOOL hcs_build_vm_json(const VmConfig *config, const wchar_t *endpoint_guid,
        Skip when test_mode is enabled (required for test-signed drivers like VDD).
        Linux: never applies a template — the direct-ISO->VHDX build produces an
        unsigned GRUB/kernel chain, so Secure Boot would block boot. Only the
-       Windows, non-test-mode path applies the MS UEFI CA template below. */
+       Windows guests use the MicrosoftWindows template. */
     secureboot_section[0] = L'\0';
     if (config->test_mode || (is_windows && config->disable_secure_boot)) {
         /* Firmware policy only. This does not change Windows test signing. */
@@ -1080,14 +1080,21 @@ BOOL hcs_build_vm_json(const VmConfig *config, const wchar_t *endpoint_guid,
         L"\"RuntimeStateFilePath\":\"%s\""
         L"}", vmgs_esc, vmrs_esc);
 
-    /* VideoMonitor is REQUIRED for all OSes — vmwp.exe crashes (0xC0000005)
-       without it. No ConnectionOptions/named pipe — IDD via agent is the
-       display path. (Matches master branch hcs_vm.c.) */
-    wcscpy_s(video_section, 1024,
-        L"\"VideoMonitor\":{"
-            L"\"HorizontalResolution\":1024,"
-            L"\"VerticalResolution\":768"
-        L"},");
+    /* VideoMonitor is required even when only the guest IDD is used.
+       The optional firmware console is restricted to the manager user. */
+    if (is_windows && config->firmware_console) {
+        wchar_t name_esc[MAX_PATH * 2], user_sid[128];
+        if (!get_current_user_sid_string(user_sid, ARRAYSIZE(user_sid)))
+            return FALSE;
+        escape_json_path(config->name, name_esc, ARRAYSIZE(name_esc));
+        swprintf_s(video_section, ARRAYSIZE(video_section),
+            L"\"VideoMonitor\":{\"HorizontalResolution\":1024,\"VerticalResolution\":768,"
+            L"\"ConnectionOptions\":{\"NamedPipe\":\"\\\\\\\\.\\\\pipe\\\\%s.BasicSession\","
+            L"\"AccessSids\":[\"%s\"]}},", name_esc, user_sid);
+    } else {
+        wcscpy_s(video_section, ARRAYSIZE(video_section),
+            L"\"VideoMonitor\":{\"HorizontalResolution\":1024,\"VerticalResolution\":768},");
+    }
 
     /* ComPorts — virtual COM1 wired to a named pipe (\\.\pipe\<vm>.com1)
        for Linux VMs. systemd's StandardOutput=journal+console writes
@@ -1349,6 +1356,7 @@ HRESULT hcs_create_vm(const VmConfig *config, VmInstance *instance)
         instance->is_template = config->is_template;
         instance->test_mode = config->test_mode;
         instance->disable_secure_boot = config->disable_secure_boot;
+        instance->firmware_console = config->firmware_console;
         wcscpy_s(instance->admin_user, 128, config->admin_user);
         instance->ssh_enabled = config->ssh_enabled;
         memcpy(&instance->gpu_shares, &config->gpu_shares, sizeof(GpuDriverShareList));
@@ -1441,6 +1449,7 @@ HRESULT hcs_create_vm_with_endpoint(const VmConfig *config, const wchar_t *endpo
         instance->is_template = config->is_template;
         instance->test_mode = config->test_mode;
         instance->disable_secure_boot = config->disable_secure_boot;
+        instance->firmware_console = config->firmware_console;
         wcscpy_s(instance->admin_user, 128, config->admin_user);
         instance->ssh_enabled = config->ssh_enabled;
         memcpy(&instance->gpu_shares, &config->gpu_shares, sizeof(GpuDriverShareList));
