@@ -1489,15 +1489,19 @@ BOOL generate_vhdx_setup_cmd(const wchar_t *output_path, BOOL nat_network)
    script additionally installs the AppSandboxSHM (ivshmem) + NetKVM (virtio-net) PCI
    drivers; both steps are if-exist-guarded and a no-op on a Windows host (no 1af4 PCI
    device present). "wb" keeps the generator's exact CRLF bytes. */
-BOOL generate_vhdx_setupcomplete(const wchar_t *output_path, BOOL ssh_enabled)
+BOOL generate_vhdx_setupcomplete(const wchar_t *output_path, BOOL ssh_enabled,
+                                  BOOL custom_smbios, BOOL secure)
 {
     FILE *sc;
     int rc;
     if (_wfopen_s(&sc, output_path, L"wb") != 0 || !sc)
         return FALSE;
     rc = asb_provision_setupcomplete(sc, ssh_enabled ? SSH_MSI_NAME_A : NULL, 0);
-    fclose(sc);
-    return rc == 0;
+    if (!rc && custom_smbios)
+        fprintf(sc, "call \"%%SystemRoot%%\\Setup\\Scripts\\CustomSmbios.cmd\" %s >> \"%%SystemRoot%%\\AppSandbox\\smbios.log\" 2>&1\r\n",
+                secure ? "secure" : "direct");
+    BOOL ok = !rc && !ferror(sc);
+    return fclose(sc) == 0 && ok;
 }
 
 /* Find the exe directory (directory containing AppSandbox.exe) */
@@ -1566,7 +1570,7 @@ int generate_vhdx_manifest(const wchar_t *manifest_path,
                             const wchar_t *staging_dir,
                             const wchar_t *res_dir,
                             const void *gpu_shares_ptr,
-                            BOOL ssh_enabled)
+                            BOOL ssh_enabled, BOOL custom_smbios, BOOL secure)
 {
     const GpuDriverShareList *gpu_shares = (const GpuDriverShareList *)gpu_shares_ptr;
     FILE *mf;
@@ -1595,6 +1599,22 @@ int generate_vhdx_manifest(const wchar_t *manifest_path,
     if (GetFileAttributesW(src) != INVALID_FILE_ATTRIBUTES) {
         fwprintf(mf, L"%s\t\\Windows\\Setup\\Scripts\\SetupComplete.cmd\n", src);
         count++;
+    }
+
+    if (custom_smbios) {
+        static const wchar_t *files[] = {
+            L"CustomSmbios.cmd", L"model-sbat.efi", L"shimx64.efi", L"mmx64.efi"
+        };
+        for (int i = 0; i < (secure ? 4 : 2); ++i) {
+            if (swprintf_s(src, MAX_PATH, L"%s\\smbios\\%s", res_dir, files[i]) < 0 ||
+                GetFileAttributesW(src) == INVALID_FILE_ATTRIBUTES ||
+                fwprintf(mf, L"%s\t\\Windows\\Setup\\Scripts\\%s\n", src, files[i]) < 0) {
+                ui_log(L"Custom SMBIOS: cannot stage resources\\smbios\\%s", files[i]);
+                fclose(mf);
+                return -1;
+            }
+            count++;
+        }
     }
 
     /* 2. Agent + input helper executables */

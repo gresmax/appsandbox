@@ -106,7 +106,10 @@ else:
         ("RAM < 4096",                dict(WIN, name="okwin", ramMb=4094),         "at least 4096"),
         ("Windows disk < 64 GB",      dict(WIN, name="okwin", hddGb=63),           "at least 64"),
         ("Ubuntu disk < 40 GB",       dict(LIN, name="oklin", hddGb=39),           "at least 40"),
-        ("gpuMode out of range",      dict(WIN, name="okwin", gpuMode=9),          "gpuMode"),
+        ("invalid custom SMBIOS",     dict(WIN, name="okwin", customSmbios="no"),  "valid field types"),
+        ("standalone Secure Boot",    dict(WIN, name="okwin", secureBoot=False),   "secureBoot"),
+        ("invalid Secure Boot",       dict(WIN, name="okwin", customSmbios=True, secureBoot="no"), "valid field types"),
+        ("gpuMode out of range",      dict(WIN, name="okwin", gpuMode=9),          "Invalid GPU mode"),
         ("networkMode out of range",  dict(WIN, name="okwin", networkMode=9),      "networkMode"),
         ("sshDeployKey w/o ssh",      dict(WIN, name="okwin", sshDeployKey=True),  "requires sshEnabled"),
     ]

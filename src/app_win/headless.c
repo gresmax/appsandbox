@@ -1605,8 +1605,21 @@ static int handle_request(PHTTP_REQUEST req)
                     send_err(req->RequestId,400,"Bad Request","invalid_arg","openDisplayOnStart must be a boolean.");
                     return 0;
                 }
-                HRESULT hr = asb_vm_create_with_display_preference(&cfg, &extra, image_index,
-                    has_preference ? &open_on_start : NULL, &created_id);
+                AsbFirmwareOptions firmware = { FALSE, !cfg.test_mode };
+                if (api_json_has_key(body, L"customSmbios") &&
+                    !api_json_get_bool(body, L"customSmbios", &firmware.custom_smbios)) {
+                    SecureZeroMemory(pass, sizeof(pass));
+                    send_err(req->RequestId,400,"Bad Request","invalid_arg","customSmbios must be a boolean.");
+                    return 0;
+                }
+                if (api_json_has_key(body, L"secureBoot") &&
+                    (!firmware.custom_smbios || !api_json_get_bool(body, L"secureBoot", &firmware.secure_boot))) {
+                    SecureZeroMemory(pass, sizeof(pass));
+                    send_err(req->RequestId,400,"Bad Request","invalid_arg","secureBoot requires customSmbios and a boolean value.");
+                    return 0;
+                }
+                HRESULT hr = asb_vm_create_with_firmware(&cfg, &extra, image_index,
+                    has_preference ? &open_on_start : NULL, &firmware, &created_id);
                 SecureZeroMemory(pass, sizeof(pass));
                 /* create is async + auto-starts; success/failure also via events/alerts */
                 send_hr(req->RequestId,cfg.is_template?"createTemplate":"createVm",nu,created_id,hr);

@@ -91,7 +91,8 @@ BOOL generate_unattend_vhdx_template(const wchar_t *output_path,
 BOOL generate_vhdx_setup_cmd(const wchar_t *output_path, BOOL nat_network);
 
 /* Generate SetupComplete.cmd for VHDX-first boot (VDD driver files on disk). */
-BOOL generate_vhdx_setupcomplete(const wchar_t *output_path, BOOL ssh_enabled);
+BOOL generate_vhdx_setupcomplete(const wchar_t *output_path, BOOL ssh_enabled,
+                                  BOOL custom_smbios, BOOL secure);
 
 /* Generate staging manifest for iso-patch --stage.
    Writes tab-separated source\tdest lines for all files to pre-stage on the VHDX.
@@ -101,7 +102,7 @@ int generate_vhdx_manifest(const wchar_t *manifest_path,
                             const wchar_t *staging_dir,
                             const wchar_t *res_dir,
                             const void *gpu_shares,
-                            BOOL ssh_enabled);
+                            BOOL ssh_enabled, BOOL custom_smbios, BOOL secure);
 
 /* Ensure OpenSSH MSI is cached locally (downloads if needed).
    Returns TRUE if the MSI is available at the returned path. */

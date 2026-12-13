@@ -178,6 +178,14 @@
                 <span class="field-warn" id="admin-pass-warn"></span>
             </div>
 
+            <label class="smbios-options" for="custom-smbios">Firmware:</label>
+            <div class="smbios-options">
+                <div class="form-row">
+                    <label><input type="checkbox" id="custom-smbios"> Custom SMBIOS</label>
+                    <label><input type="checkbox" id="smbios-secure" checked disabled> Secure Boot</label>
+                </div>
+                <div id="smbios-note" class="smbios-note" hidden></div>
+            </div>
             <label>Options:</label>
             <div class="form-row">
                 <label class="needs-windows" title="Disable Secure Boot and enable test-signing (required to load the test-signed guest drivers)"><input type="checkbox" id="test-mode"> Test Mode</label>

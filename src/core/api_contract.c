@@ -292,6 +292,7 @@ static const Field fields[]={
     {L"branchIndex",API_JSON_NUMBER,0},{L"timeoutMs",API_JSON_NUMBER,0},
     {L"sshEnabled",API_JSON_TRUE,0},{L"sshDeployKey",API_JSON_TRUE,0},
     {L"testMode",API_JSON_TRUE,0},{L"isTemplate",API_JSON_TRUE,0},
+    {L"customSmbios",API_JSON_TRUE,0},{L"secureBoot",API_JSON_TRUE,0},
     {L"openDisplay",API_JSON_TRUE,0},{L"force",API_JSON_TRUE,0},
     {L"closeStdin",API_JSON_TRUE,0},
     {L"automaticallyDisableExtraDisplays",API_JSON_TRUE,0},

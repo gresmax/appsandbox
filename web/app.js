@@ -711,8 +711,33 @@ document.getElementById('disk-location-overlay').addEventListener('click', funct
 
 /* ---- Create buttons state ---- */
 
+function supportsCustomSmbios() {
+    return !hostBridge.isMac && document.getElementById('os-type').value === 'windows11' &&
+        !document.getElementById('template-select').value;
+}
+
+function updateFirmwareOptions() {
+    var supported = supportsCustomSmbios();
+    var custom = document.getElementById('custom-smbios');
+    var secure = document.getElementById('smbios-secure');
+    var test = document.getElementById('test-mode').checked;
+    var note = document.getElementById('smbios-note');
+    document.querySelectorAll('.smbios-options').forEach(function(el) {
+        el.style.display = supported ? '' : 'none';
+    });
+    if (!supported) custom.checked = false;
+    if (!custom.checked || test || secure.disabled) secure.checked = !test;
+    secure.disabled = !custom.checked || test;
+    note.hidden = !custom.checked;
+    note.textContent = secure.checked
+        ? 'App Sandbox x64. Adds Microsoft UEFI CA 2023 to this guest. On restart, open the firmware console and approve the image hash in MokManager.'
+        : 'App Sandbox x64 takes effect on restart. Guest Secure Boot will be off.';
+}
+
 function createValidationError(isTemplate) {
     var osType = document.getElementById('os-type').value;
+    if (isTemplate && supportsCustomSmbios() && document.getElementById('custom-smbios').checked)
+        return 'Custom SMBIOS requires a fresh Windows sandbox.';
     if (isTemplate && osType !== 'windows11' && osType !== 'macos27')
         return 'Templates require a Windows or macOS guest.';
     if (isTemplate && document.getElementById('template-select').value)
@@ -751,6 +776,7 @@ function createValidationError(isTemplate) {
 }
 
 function updateCreateButtons() {
+    updateFirmwareOptions();
     refreshWindowsEditions();
     document.getElementById('btn-create').disabled = !!createValidationError(false);
     document.getElementById('btn-create-template').disabled = !!createValidationError(true);
@@ -851,6 +877,9 @@ function gatherConfig() {
         adminPass:   document.getElementById('admin-pass').value,
         adminConfirm: document.getElementById('admin-confirm').value,
         testMode:    document.getElementById('test-mode').checked,
+        customSmbios: supportsCustomSmbios() && document.getElementById('custom-smbios').checked || undefined,
+        secureBoot: supportsCustomSmbios() && document.getElementById('custom-smbios').checked
+            ? document.getElementById('smbios-secure').checked : undefined,
         sshEnabled:  document.getElementById('ssh-enabled').checked,
         sshDeployKey: document.getElementById('ssh-deploy-key').checked
     };
@@ -1018,6 +1047,8 @@ function openCreateModal() {
     document.getElementById('admin-pass').value = 'test123';
     document.getElementById('admin-confirm').value = 'test123';
     document.getElementById('test-mode').checked = false;
+    document.getElementById('custom-smbios').checked = false;
+    document.getElementById('smbios-secure').checked = true;
     document.getElementById('ssh-enabled').checked = false;
     document.getElementById('ssh-deploy-key').checked = false;
     onSshToggle();   /* re-grey "Deploy SSH key" to match the cleared SSH checkbox */

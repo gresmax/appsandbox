@@ -1575,6 +1575,7 @@ typedef struct {
     wchar_t  input_locale[128];
     BOOL     vhdx_created;
     int windows_image_index;
+    AsbFirmwareOptions firmware;
     TemplateCopy *template_copy;
 } VhdxCreateArgs;
 
@@ -1686,7 +1687,12 @@ static DWORD WINAPI vhdx_create_thread(LPVOID param)
 
     /* Generate SetupComplete.cmd */
     swprintf_s(file_path, MAX_PATH, L"%s\\SetupComplete.cmd", staging);
-    generate_vhdx_setupcomplete(file_path, args->config.ssh_enabled);
+    if (!generate_vhdx_setupcomplete(file_path, args->config.ssh_enabled,
+            args->firmware.custom_smbios, args->firmware.secure_boot)) {
+        args->result = E_FAIL;
+        wcscpy_s(args->error_msg, 512, L"Failed to write SetupComplete.cmd");
+        goto done;
+    }
 
     /* Determine res_dir */
     GetModuleFileNameW(g_dll_module, exe_dir, MAX_PATH);
@@ -1697,7 +1703,8 @@ static DWORD WINAPI vhdx_create_thread(LPVOID param)
 
     /* Generate manifest */
     swprintf_s(manifest, MAX_PATH, L"%s\\manifest.txt", staging);
-    manifest_count = generate_vhdx_manifest(manifest, staging, res_dir, &args->config.gpu_shares, args->config.ssh_enabled);
+    manifest_count = generate_vhdx_manifest(manifest, staging, res_dir, &args->config.gpu_shares,
+        args->config.ssh_enabled, args->firmware.custom_smbios, args->firmware.secure_boot);
     if (manifest_count < 0) {
         args->result = E_FAIL;
         wcscpy_s(args->error_msg, 512, L"Failed to generate staging manifest");
@@ -3579,6 +3586,13 @@ ASB_API HRESULT asb_vm_create_with_image_index(const AsbVmConfig *config, const 
 ASB_API HRESULT asb_vm_create_with_display_preference(const AsbVmConfig *config, const AsbSwitchList *extra,
     int image_index, const BOOL *open_on_start, AsbVmId *created_id)
 {
+    return asb_vm_create_with_firmware(config, extra, image_index, open_on_start, NULL, created_id);
+}
+
+ASB_API HRESULT asb_vm_create_with_firmware(const AsbVmConfig *config, const AsbSwitchList *extra,
+    int image_index, const BOOL *open_on_start, const AsbFirmwareOptions *firmware, AsbVmId *created_id)
+{
+    BOOL custom = firmware && firmware->custom_smbios;
     if (created_id) *created_id = 0;
     if (g_config_load_failed) return E_FAIL;
     VmConfig cfg;
@@ -3618,6 +3632,12 @@ ASB_API HRESULT asb_vm_create_with_display_preference(const AsbVmConfig *config,
 
     if (image_index < 0 || (image_index && (selected.template_id || _wcsicmp(selected.os_type, L"Windows"))))
         return E_INVALIDARG;
+    if (custom && (ASB_IS_ARM64 || selected.template_id || selected.is_template ||
+        _wcsicmp(selected.os_type, L"Windows") || !selected.image_path || !*selected.image_path ||
+        !selected.password || !*selected.password || (selected.test_mode && firmware->secure_boot))) {
+        asb_log(L"Custom SMBIOS requires a fresh x64 Windows ISO install. Test Mode requires Secure Boot off.");
+        return E_INVALIDARG;
+    }
     if (extra && !valid_extra_switches(extra)) return E_INVALIDARG;
     hr = validate_network_selection(config->net_adapter);
     if (FAILED(hr)) {
@@ -3672,6 +3692,8 @@ ASB_API HRESULT asb_vm_create_with_display_preference(const AsbVmConfig *config,
         wcscpy_s(cfg.gpu_id, ARRAYSIZE(cfg.gpu_id), find_gpu(config->gpu_id)->interface_path);
     cfg.network_mode = config->network_mode;
     cfg.test_mode = config->test_mode;
+    cfg.disable_secure_boot = custom && !firmware->secure_boot && !cfg.test_mode;
+    cfg.firmware_console = custom && firmware->secure_boot;
     cfg.ssh_enabled = config->ssh_enabled;
     /* Key deploy needs SSH; prepare the AppSandbox keypair now so the build path
        stores the public key on the instance (the agent deploys it at runtime). */
@@ -3865,6 +3887,8 @@ ASB_API HRESULT asb_vm_create_with_display_preference(const AsbVmConfig *config,
             inst->network_mode = cfg.network_mode;
             inst->is_template = is_template_create;
             inst->test_mode = cfg.test_mode;
+            inst->disable_secure_boot = cfg.disable_secure_boot;
+            inst->firmware_console = cfg.firmware_console;
             wcscpy_s(inst->admin_user, 128, cfg.admin_user);
             inst->ssh_enabled = cfg.ssh_enabled;
             inst->ssh_deploy_key = cfg.ssh_deploy_key;
@@ -3889,6 +3913,7 @@ ASB_API HRESULT asb_vm_create_with_display_preference(const AsbVmConfig *config,
                 goto build_failed;
             }
             args->windows_image_index = image_index ? image_index : 1;
+            if (firmware) args->firmware = *firmware;
             memcpy(&args->config, &cfg, sizeof(VmConfig));
             SecureZeroMemory(cfg.admin_pass, sizeof(cfg.admin_pass));
             args->vm_unique_id = inst->unique_id;

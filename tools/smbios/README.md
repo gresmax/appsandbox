@@ -1,5 +1,48 @@
 # App Sandbox x64 guest model
 
+## Automatic installation
+
+Before building the manager, build and locally sign the model as described below.
+Extract the matching Debian 13 amd64 packages from a verified Debian archive
+(`shim-signed` version `1.51~1+deb13u1+16.1-2~deb13u1` and
+`shim-helpers-amd64-signed` version `1+16.1+2~deb13u1`). Stage their
+signed files and the local model into the release resources from the repo root.
+
+```powershell
+./tools/smbios/Stage.ps1 -Model out/smbios/model.efi -ShimDirectory out/secure-deb/usr/lib/shim
+```
+
+In the new VM form select **Custom SMBIOS** for a fresh Windows x64 ISO install.
+Leave **Secure Boot** selected for signed shim and one-time owner approval
+in the guest console. This requests the Microsoft third-party UEFI CA update
+inside that VM. Test Mode requires Secure Boot off. With Secure Boot off,
+the guest starts the model directly. Neither mode changes host firmware.
+
+Wait for Windows setup to finish, check `C:\Windows\AppSandbox\smbios.log`
+inside the guest for `Ready on next boot`, then shut down and start the VM.
+For Secure Boot, Windows can start normally while certificate servicing is
+pending. Allow the guest's **Secure-Boot-Update** task to run (about five
+minutes after startup on the tested ISO). In the guest System log, TPM-WMI
+event 1800 requests another restart. Repeat the wait after restarting.
+Event 1045 indicates that the third-party CA was added. Check the guest
+firmware database if unsure. The setup log only confirms boot entry creation.
+
+On the next startup, open the firmware console. The initial verification
+error is expected for a new local build. In MokManager select **Enroll hash
+from disk**, then the guest EFI partition, `EFI\AppSandboxSecure\grubx64.efi`
+and **View key 0**. Compare all 32 bytes with the SHA-256 image digest
+reported by SignTool on the host for the staged model.
+
+```powershell
+signtool verify /pa /v .\resources\smbios\model-sbat.efi
+```
+
+Only if the digest matches your trusted build, select **Continue**, **Yes**,
+then **Reboot**. Keep validation enabled. Run `Test-SecureModel.ps1` inside
+the guest to check the result. Skip the manual installation sections below.
+Windows Boot Manager remains in the firmware boot list. Existing guests and
+template clones do not run this installation step.
+
 This optional application runs in the **guest** before Windows. It uses
 `EFI_SMBIOS_PROTOCOL.UpdateString` on the system product and family (type 1),
 board product and location (type 2), and enclosure SKU (type 3). It only

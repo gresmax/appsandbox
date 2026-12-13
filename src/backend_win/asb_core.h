@@ -133,6 +133,13 @@ ASB_API void asb_set_vm_removed_callback(AsbVmRemovedCallback cb, void *user_dat
    On success, returns S_OK and the new VM is added to the internal list.
    Depending on config, this may start a background VHDX creation thread. */
 ASB_API HRESULT asb_vm_create(const AsbVmConfig *config);
+/* Preserve the layout of AsbVmConfig and the original creation entry points. */
+typedef struct {
+    BOOL custom_smbios;
+    BOOL secure_boot;
+} AsbFirmwareOptions;
+ASB_API HRESULT asb_vm_create_with_firmware(const AsbVmConfig *config, const AsbSwitchList *extra,
+    int image_index, const BOOL *open_on_start, const AsbFirmwareOptions *firmware, AsbVmId *created_id);
 ASB_API HRESULT asb_vm_create_with_adapters(const AsbVmConfig *config, const AsbSwitchList *extra, AsbVmId *created_id);
 ASB_API HRESULT asb_vm_create_with_display_preference(const AsbVmConfig *config, const AsbSwitchList *extra,
     int image_index, const BOOL *open_on_start, AsbVmId *created_id);

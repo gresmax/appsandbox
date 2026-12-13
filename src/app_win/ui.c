@@ -1353,7 +1353,10 @@ static void handle_webview2_message(const wchar_t *json)
         }
         int image_index = 0;
         json_get_int(json, L"windowsImageIndex", &image_index);
-        asb_vm_create_with_image_index(&cfg, &extra, image_index, NULL);
+        AsbFirmwareOptions firmware = { FALSE, !cfg.test_mode };
+        json_get_bool(json, L"customSmbios", &firmware.custom_smbios);
+        json_get_bool(json, L"secureBoot", &firmware.secure_boot);
+        asb_vm_create_with_firmware(&cfg, &extra, image_index, NULL, &firmware, NULL);
         SecureZeroMemory(pass_buf, sizeof(pass_buf));
         send_vm_list();
     } else if (wcscmp(action, L"startVm") == 0) {
