@@ -800,6 +800,8 @@ static BOOL save_vm_list(void)
             fwprintf(f, L"StartWithoutDisplay=1\n");
         if (VM_AT(i).test_mode)
             fwprintf(f, L"TestMode=1\n");
+        if (VM_AT(i).disable_secure_boot)
+            fwprintf(f, L"DisableSecureBoot=1\n");
         if (VM_AT(i).admin_user[0])
             fwprintf(f, L"AdminUser=%s\n", VM_AT(i).admin_user);
         if (VM_AT(i).ssh_enabled)
@@ -998,6 +1000,8 @@ static void load_vm_list(void)
             vm->display_suppressed = vm->start_without_display = (_wtoi(line + 20) != 0);
         else if (wcsncmp(line, L"TestMode=", 9) == 0)
             vm->test_mode = (_wtoi(line + 9) != 0);
+        else if (wcscmp(line, L"DisableSecureBoot=1") == 0)
+            vm->disable_secure_boot = TRUE;
         else if (wcsncmp(line, L"AdminUser=", 10) == 0)
             wcscpy_s(vm->admin_user, 128, line + 10);
         else if (wcsncmp(line, L"SshEnabled=", 11) == 0)
@@ -4213,6 +4217,7 @@ ASB_API HRESULT asb_vm_start(AsbVm vm, int snap_idx, int branch_idx,
         args->config.network_mode = inst->network_mode;
         wcscpy_s(args->config.mac_address, ARRAYSIZE(args->config.mac_address), inst->mac_address);
         args->config.test_mode = inst->test_mode;
+        args->config.disable_secure_boot = inst->disable_secure_boot;
         wcscpy_s(args->config.admin_user, 128, inst->admin_user);
         args->config.ssh_enabled = inst->ssh_enabled;
         wcscpy_s(args->config.resources_iso_path, MAX_PATH, inst->resources_iso_path);

@@ -1041,8 +1041,8 @@ BOOL hcs_build_vm_json(const VmConfig *config, const wchar_t *endpoint_guid,
        unsigned GRUB/kernel chain, so Secure Boot would block boot. Only the
        Windows, non-test-mode path applies the MS UEFI CA template below. */
     secureboot_section[0] = L'\0';
-    if (config->test_mode) {
-        /* No Secure Boot — allows test-signed drivers to load */
+    if (config->test_mode || (is_windows && config->disable_secure_boot)) {
+        /* Firmware policy only. This does not change Windows test signing. */
     } else if (is_windows) {
         wcscpy_s(secureboot_section, 512,
             L",\"ApplySecureBootTemplate\":\"Apply\""
@@ -1348,6 +1348,7 @@ HRESULT hcs_create_vm(const VmConfig *config, VmInstance *instance)
         instance->network_mode = config->network_mode;
         instance->is_template = config->is_template;
         instance->test_mode = config->test_mode;
+        instance->disable_secure_boot = config->disable_secure_boot;
         wcscpy_s(instance->admin_user, 128, config->admin_user);
         instance->ssh_enabled = config->ssh_enabled;
         memcpy(&instance->gpu_shares, &config->gpu_shares, sizeof(GpuDriverShareList));
@@ -1439,6 +1440,7 @@ HRESULT hcs_create_vm_with_endpoint(const VmConfig *config, const wchar_t *endpo
         instance->network_mode = config->network_mode;
         instance->is_template = config->is_template;
         instance->test_mode = config->test_mode;
+        instance->disable_secure_boot = config->disable_secure_boot;
         wcscpy_s(instance->admin_user, 128, config->admin_user);
         instance->ssh_enabled = config->ssh_enabled;
         memcpy(&instance->gpu_shares, &config->gpu_shares, sizeof(GpuDriverShareList));

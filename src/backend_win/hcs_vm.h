@@ -47,6 +47,7 @@ typedef struct {
     GpuDriverShareList gpu_shares;         /* Plan9 shares for GPU driver files */
     BOOL    is_template;              /* TRUE = template creation (no GPU/network) */
     BOOL    test_mode;               /* TRUE = disable Secure Boot (for test-signed drivers) */
+    BOOL    disable_secure_boot;     /* Existing guest firmware setting, separate from Test Mode */
     BOOL    ssh_enabled;             /* TRUE = install OpenSSH Server in guest */
     BOOL    ssh_deploy_key;          /* TRUE = deploy the AppSandbox public key (needs ssh_enabled) */
     unsigned extra_count;
@@ -86,6 +87,7 @@ typedef struct {
     BOOL        is_template;     /* TRUE = template VM (sysprep after install) */
     BOOL        install_complete; /* TRUE after guest agent first comes online */
     BOOL        test_mode;       /* TRUE = no Secure Boot (for test-signed drivers) */
+    BOOL        disable_secure_boot;
     BOOL        building_vhdx;   /* TRUE during iso-patch VHDX creation */
     BOOL        vhdx_staging;    /* TRUE during file staging phase */
     int         vhdx_progress;   /* 0-100 progress percentage */
