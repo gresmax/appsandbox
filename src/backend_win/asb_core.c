@@ -1603,6 +1603,26 @@ static void template_copy_progress(int percent, void *context)
     if (vm) notify_progress(vm_handle(vm), percent, FALSE, g_progress_ud);
 }
 
+/* Only used during creation. Never replace a VM's existing firmware state.
+   The signed core carries the matching guest model and pristine UEFI template. */
+static BOOL write_model_resource(PCWSTR resource, PCWSTR directory, PCWSTR name)
+{
+    wchar_t path[MAX_PATH];
+    HRSRC info = FindResourceW(g_dll_module, resource, RT_RCDATA);
+    if (!info || swprintf_s(path, ARRAYSIZE(path), L"%s\\%s", directory, name) < 0)
+        return FALSE;
+    DWORD size = SizeofResource(g_dll_module, info);
+    HGLOBAL blob = LoadResource(g_dll_module, info);
+    const void *data = blob ? LockResource(blob) : NULL;
+    if (!size || !data) return FALSE;
+
+    HANDLE file = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) return FALSE;
+    DWORD written = 0;
+    BOOL ok = WriteFile(file, data, size, &written, NULL) && written == size;
+    return CloseHandle(file) && ok;
+}
+
 static DWORD WINAPI vhdx_create_thread(LPVOID param)
 {
     VhdxCreateArgs *args = (VhdxCreateArgs *)param;
@@ -1663,6 +1683,16 @@ static DWORD WINAPI vhdx_create_thread(LPVOID param)
     swprintf_s(staging, MAX_PATH, L"%s\\_vhdx_staging", args->vhdx_dir);
     CreateDirectoryW(staging, NULL);
 
+    if (args->firmware.custom_smbios &&
+        (!write_model_resource(L"ASB_MODEL_IMAGE", staging, L"model.efi") ||
+         !write_model_resource(L"ASB_MODEL_SETUP", staging, L"CustomSmbios.cmd") ||
+         (args->firmware.secure_boot &&
+          !write_model_resource(L"ASB_MODEL_INITIAL", args->vhdx_dir, L"vm.vmgs")))) {
+        args->result = E_FAIL;
+        wcscpy_s(args->error_msg, 512, L"Could not prepare fresh Custom SMBIOS guest files.");
+        goto done;
+    }
+
     /* Generate unattend.xml */
     swprintf_s(file_path, MAX_PATH, L"%s\\unattend.xml", staging);
     if (args->config.is_template) {
@@ -1674,7 +1704,7 @@ static DWORD WINAPI vhdx_create_thread(LPVOID param)
     } else {
         if (!generate_unattend_vhdx(file_path, args->config.name, args->config.admin_user,
                                      args->config.admin_pass, args->config.test_mode, L"en-US",
-                                     args->input_locale)) {
+                                     args->input_locale, args->firmware.custom_smbios)) {
             args->result = E_FAIL;
             wcscpy_s(args->error_msg, 512, L"Failed to generate unattend.xml");
             goto done;
@@ -1687,8 +1717,7 @@ static DWORD WINAPI vhdx_create_thread(LPVOID param)
 
     /* Generate SetupComplete.cmd */
     swprintf_s(file_path, MAX_PATH, L"%s\\SetupComplete.cmd", staging);
-    if (!generate_vhdx_setupcomplete(file_path, args->config.ssh_enabled,
-            args->firmware.custom_smbios, args->firmware.secure_boot)) {
+    if (!generate_vhdx_setupcomplete(file_path, args->config.ssh_enabled)) {
         args->result = E_FAIL;
         wcscpy_s(args->error_msg, 512, L"Failed to write SetupComplete.cmd");
         goto done;
@@ -1704,7 +1733,7 @@ static DWORD WINAPI vhdx_create_thread(LPVOID param)
     /* Generate manifest */
     swprintf_s(manifest, MAX_PATH, L"%s\\manifest.txt", staging);
     manifest_count = generate_vhdx_manifest(manifest, staging, res_dir, &args->config.gpu_shares,
-        args->config.ssh_enabled, args->firmware.custom_smbios, args->firmware.secure_boot);
+        args->config.ssh_enabled, args->firmware.custom_smbios);
     if (manifest_count < 0) {
         args->result = E_FAIL;
         wcscpy_s(args->error_msg, 512, L"Failed to generate staging manifest");
@@ -1795,7 +1824,7 @@ static DWORD WINAPI vhdx_create_thread(LPVOID param)
                                 generate_unattend_vhdx(unattend_path, args->config.name,
                                                         args->config.admin_user, args->config.admin_pass,
                                                         args->config.test_mode, args->language,
-                                                        args->input_locale);
+                                                        args->input_locale, args->firmware.custom_smbios);
                             }
                         } else if (strncmp(line, "DONE:", 5) == 0) {
                             args->result = S_OK;
@@ -3638,6 +3667,10 @@ ASB_API HRESULT asb_vm_create_with_firmware(const AsbVmConfig *config, const Asb
         asb_log(L"Custom SMBIOS requires a fresh x64 Windows ISO install. Test Mode requires Secure Boot off.");
         return E_INVALIDARG;
     }
+    if (custom && !FindResourceW(g_dll_module, L"ASB_MODEL_IMAGE", RT_RCDATA)) {
+        asb_alert(L"Custom SMBIOS is unavailable in this build. Run tools/smbios/Stage.ps1 before building the x64 manager.");
+        return HRESULT_FROM_WIN32(ERROR_RESOURCE_DATA_NOT_FOUND);
+    }
     if (extra && !valid_extra_switches(extra)) return E_INVALIDARG;
     hr = validate_network_selection(config->net_adapter);
     if (FAILED(hr)) {
@@ -3693,7 +3726,6 @@ ASB_API HRESULT asb_vm_create_with_firmware(const AsbVmConfig *config, const Asb
     cfg.network_mode = config->network_mode;
     cfg.test_mode = config->test_mode;
     cfg.disable_secure_boot = custom && !firmware->secure_boot && !cfg.test_mode;
-    cfg.firmware_console = custom && firmware->secure_boot;
     cfg.ssh_enabled = config->ssh_enabled;
     /* Key deploy needs SSH; prepare the AppSandbox keypair now so the build path
        stores the public key on the instance (the agent deploys it at runtime). */

@@ -1403,7 +1403,7 @@ static int cmd_build_windows(int argc, char **argv) {
             if (fu && fs && fc) {
                 if (isTemplate) asb_provision_unattend_template(fu, vmName.UTF8String, "arm64", testMode, 1);
                 else asb_provision_unattend(fu, vmName.UTF8String, user.UTF8String, pass.UTF8String,
-                                       "arm64", testMode, /*is_arm64=*/1, lang.UTF8String, NULL);
+                                       "arm64", testMode, /*is_arm64=*/1, lang.UTF8String, NULL, /*custom_smbios=*/0);
                 asb_provision_setup_cmd(fs, 1, resourcesOnly);
                 asb_provision_setupcomplete(fc, sshMsiName.length ? sshMsiName.UTF8String : NULL, resourcesOnly);
                 scriptsOK = YES;

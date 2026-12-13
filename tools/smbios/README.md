@@ -2,46 +2,67 @@
 
 ## Automatic installation
 
-Before building the manager, build and locally sign the model as described below.
-Extract the matching Debian 13 amd64 packages from a verified Debian archive
-(`shim-signed` version `1.51~1+deb13u1+16.1-2~deb13u1` and
-`shim-helpers-amd64-signed` version `1+16.1+2~deb13u1`). Stage their
-signed files and the local model into the release resources from the repo root.
+For a fresh Windows 11 x64 VM from ISO, select **Custom SMBIOS** and leave
+**Secure Boot** checked. The API equivalent is `customSmbios: true` with
+Test Mode off. Setup installs the bundled model in the guest EFI partition
+and requests its own restart during [specialize](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-deployment-runsynchronous-runsynchronouscommand-willreboot).
+No firmware viewer, third-party UEFI CA update, or MokManager approval is
+needed. Windows Boot Manager remains available. Test Mode still requires
+guest Secure Boot off.
 
-```powershell
-./tools/smbios/Stage.ps1 -Model out/smbios/model.efi -ShimDirectory out/secure-deb/usr/lib/shim
-```
+The setting only applies when creating a VM. The manager leaves existing
+guests, template clones and host firmware alone. It never replaces a VM's
+existing guest state. Keep the guest state file with the VM when backing it
+up, and keep the original EFI file on its disk. Each new build can have a
+different digest.
 
-In the new VM form select **Custom SMBIOS** for a fresh Windows x64 ISO install.
-Leave **Secure Boot** selected for signed shim and one-time owner approval
-in the guest console. This requests the Microsoft third-party UEFI CA update
-inside that VM. Test Mode requires Secure Boot off. With Secure Boot off,
-the guest starts the model directly. Neither mode changes host firmware.
+### What the VM trusts
 
-Wait for Windows setup to finish, check `C:\Windows\AppSandbox\smbios.log`
-inside the guest for `Ready on next boot`, then shut down and start the VM.
-For Secure Boot, Windows can start normally while certificate servicing is
-pending. Allow the guest's **Secure-Boot-Update** task to run (about five
-minutes after startup on the tested ISO). In the guest System log, TPM-WMI
-event 1800 requests another restart. Repeat the wait after restarting.
-Event 1045 indicates that the third-party CA was added. Check the guest
-firmware database if unsure. The setup log only confirms boot entry creation.
+The signed x64 core bundles the local EFI image, its setup script and a
+pristine VMGS v3 file. The file contains initial firmware variables only.
+Each guest gets its own TPM state and boot entries. The template uses the
+public [Microsoft Windows x64 baseline](https://raw.githubusercontent.com/microsoft/openvmm/34104378fa2eafe5d8006d425b54224c1fa1067e/vm/devices/firmware/hyperv_secure_boot_templates/templates/x64/MicrosoftWindows_Template.json)
+with its platform key, key exchange keys, Windows certificates and revocation
+list. Stage.ps1 checks all four serialized variables against a clean
+MicrosoftWindows guest on Windows 11 Pro build 26300. The only addition
+to `db` is the Authenticode SHA-256 digest of this
+particular model image. This does not grant trust to other files signed
+with the same development certificate. HCS still applies the Windows Secure
+Boot policy. App Sandbox does not set the SecureBoot variable or disable
+signature checks.
 
-On the next startup, open the firmware console. The initial verification
-error is expected for a new local build. In MokManager select **Enroll hash
-from disk**, then the guest EFI partition, `EFI\AppSandboxSecure\grubx64.efi`
-and **View key 0**. Compare all 32 bytes with the SHA-256 image digest
-reported by SignTool on the host for the staged model.
+This provisioning method depends on the Hyper-V guest state implementation.
+Revalidate it on other host builds. Windows servicing can update a guest's
+certificates and revocations after installation. Review the pinned baseline
+before moving to a new host version. Never replace a newer revocation list
+with an older template.
 
-```powershell
-signtool verify /pa /v .\resources\smbios\model-sbat.efi
-```
+### Verification
 
-Only if the digest matches your trusted build, select **Continue**, **Yes**,
-then **Reboot**. Keep validation enabled. Run `Test-SecureModel.ps1` inside
-the guest to check the result. Skip the manual installation sections below.
-Windows Boot Manager remains in the firmware boot list. Existing guests and
-template clones do not run this installation step.
+Run [Test-SecureModel.ps1](Test-SecureModel.ps1) in an elevated PowerShell
+session inside the guest after installation and again after a cold start.
+For a new automatic installation, pass `-ExpectedImageDigest` with the EFI
+SHA-256 printed by Stage.ps1. This also verifies that the exact image digest
+appears once in the guest's allowed SHA-256 signature lists. Omit the option
+for older guests that use shim.
+Check `C:\Windows\AppSandbox\smbios.log` and `bcdedit /enum firmware` inside
+the guest if the model is missing. The setup log only confirms creation of
+the boot entry. A normal Windows boot alone does not prove that the EFI
+application ran.
+
+On the tested Windows 11 Pro x64 host (build 26300), a clean ISO installation
+with the viewer closed reached the desktop with Secure Boot on, SetupMode 0
+and a ready vTPM. Both model fields in msinfo32 showed `App Sandbox x64`.
+The raw table contained five new strings and no `Virtual Machine` strings.
+A cold start preserved the result. In a disposable guest, selecting an
+earlier image signed by the same developer certificate but with a different
+digest left all five default strings in place. Restoring the approved image
+restored the custom model without changing Secure Boot policy.
+The same installation test passed with `secureBoot` omitted. A control
+installation without `customSmbios` retained all four original trust
+databases, the normal boot list and all five default strings.
+
+### What changes in SMBIOS
 
 This optional application runs in the **guest** before Windows. It uses
 `EFI_SMBIOS_PROTOCOL.UpdateString` on the system product and family (type 1),
@@ -65,8 +86,7 @@ The option does not change automatic viewer startup or Secure Boot policy.
 
 ## Build on the Windows host
 
-Build the complete App Sandbox solution as usual. This optional x64 EFI
-application is built separately with LLVM, Windows SDK SignTool and the
+Build this optional x64 EFI application first with LLVM, Windows SDK SignTool and the
 headers from [EDK II](https://github.com/tianocore/edk2/tree/d46aa46c8361194521391aa581593e556c707c6e).
 Use your local development certificate in CurrentUser\My.
 
@@ -76,7 +96,27 @@ git -C out/edk2 sparse-checkout set MdePkg/Include
 ./tools/smbios/Build.ps1 -Edk2 out/edk2 -Thumbprint $thumbprint
 ```
 
+Use PowerShell 7.2 or newer. Set `$modelSha256` to the **whole-file**
+SHA-256 printed by the trusted local build above. Stage.ps1 verifies that
+file and the two pinned Microsoft dependencies, then uses WinTrust to
+derive the separate PE image hash for Secure Boot. Run from the repo root.
+
+```powershell
+Invoke-WebRequest https://github.com/microsoft/openvmm/releases/download/vmgstool-v2.1.1/vmgstool-x86_64-pc-windows-msvc.exe -OutFile out/vmgstool.exe
+Invoke-WebRequest https://raw.githubusercontent.com/microsoft/openvmm/34104378fa2eafe5d8006d425b54224c1fa1067e/vm/devices/firmware/hyperv_secure_boot_templates/templates/x64/MicrosoftWindows_Template.json -OutFile out/MicrosoftWindows_Template.json
+./tools/smbios/Stage.ps1 -Model out/smbios/model.efi -ModelSha256 $modelSha256 -VmgsTool out/vmgstool.exe -WindowsTemplate out/MicrosoftWindows_Template.json
+```
+
+Rebuild the complete x64 solution and sign the staged application locally.
+The [VMGS tool](https://openvmm.dev/guide/dev_guide/dev_tools/vmgstool.html)
+is only required at build time. The serializer follows Microsoft's
+[HCL NVRAM layout](https://raw.githubusercontent.com/microsoft/openvmm/34104378fa2eafe5d8006d425b54224c1fa1067e/vm/devices/firmware/hcl_compat_uefi_nvram_storage/src/lib.rs)
+and [initial UEFI variable provisioning](https://raw.githubusercontent.com/microsoft/openvmm/34104378fa2eafe5d8006d425b54224c1fa1067e/vm/devices/firmware/firmware_uefi/src/service/nvram/mod.rs).
+Without staged resources the manager still builds and rejects Custom SMBIOS requests.
+
 ## Secure Boot with signed shim
+
+This section documents older installations using shim. Skip it for new VMs.
 
 The direct boot instructions below are for a guest with Secure Boot off.
 For Secure Boot keep the MicrosoftWindows template and leave
@@ -207,9 +247,15 @@ $table = [Text.Encoding]::ASCII.GetString($bytes)
 
 ## Undo
 
+For an automatically provisioned VM, removing the boot entry stops the
+SMBIOS override. Its original guest firmware still trusts that image digest.
+Create a standard VM without Custom SMBIOS if you need an unmodified trust
+database. Do not copy, reset or delete a working VM's state file.
+
 In the guest, identify the added entry with `bcdedit /enum firmware`.
 Verify its path is `\EFI\AppSandbox\model.efi` and delete **only that
 entry** with `bcdedit /delete $entry`. Remove that EFI file from the guest
-EFI partition. On the next boot the original descriptions return. With
-the guest and manager stopped, remove the added `DisableSecureBoot=1` line
-and check `Confirm-SecureBootUEFI` in the guest after starting it again.
+EFI partition. On the next boot the original descriptions return.
+For older direct installations with Secure Boot off, stop the guest and exit
+the manager before removing the added `DisableSecureBoot=1` line.
+Check `Confirm-SecureBootUEFI` in the guest after starting it again.

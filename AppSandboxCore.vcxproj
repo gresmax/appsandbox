@@ -228,6 +228,11 @@
     <ClInclude Include="src\backend_win\clipboard_file.h" />
     <ClInclude Include="tools\transport\asb_clipboard_temp.h" />
   </ItemGroup>
+  <ItemGroup Condition="'$(Platform)'=='x64' and Exists('$(ProjectDir)release\smbios\initial.vmgs')">
+    <ResourceCompile Include="tools\smbios\Model.rc">
+      <AdditionalIncludeDirectories>$(ProjectDir)release\smbios;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

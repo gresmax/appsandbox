@@ -730,8 +730,8 @@ function updateFirmwareOptions() {
     secure.disabled = !custom.checked || test;
     note.hidden = !custom.checked;
     note.textContent = secure.checked
-        ? 'App Sandbox x64. Adds Microsoft UEFI CA 2023 to this guest. On restart, open the firmware console and approve the image hash in MokManager.'
-        : 'App Sandbox x64 takes effect on restart. Guest Secure Boot will be off.';
+        ? 'Windows Setup restarts automatically. Secure Boot trusts this App Sandbox x64 image in this VM only.'
+        : 'Windows Setup restarts automatically with the App Sandbox x64 model. Guest Secure Boot will be off.';
 }
 
 function createValidationError(isTemplate) {

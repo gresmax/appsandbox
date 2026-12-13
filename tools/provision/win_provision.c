@@ -131,7 +131,7 @@ static int xml_escape_text(const char *text, char *out, size_t capacity) {
 
 static int write_unattend(FILE *f, const char *vm_name, const char *user, const char *pass,
                            const char *arch, int test_mode, int is_arm64, const char *lang,
-                           const char *input_locale, int template_mode) {
+                           const char *input_locale, int template_mode, int custom_smbios) {
     if (!f) return -1;
     char user_xml[1024];
     if (!xml_escape_text(user, user_xml, sizeof user_xml)) return -1;
@@ -198,6 +198,16 @@ static int write_unattend(FILE *f, const char *vm_name, const char *user, const 
                 "                <RunSynchronousCommand wcm:action=\"add\">\n"
                 "                    <Order>%d</Order>\n"
                 "                    <Path>bcdedit /set testsigning on</Path>\n"
+                "                </RunSynchronousCommand>\n", order++);
+        }
+        if (custom_smbios) {
+            /* Let Setup perform the reboot before OOBE. SetupComplete must not
+               restart Windows, and the agent should only see the final boot. */
+            fprintf(f,
+                "                <RunSynchronousCommand wcm:action=\"add\">\n"
+                "                    <Order>%d</Order>\n"
+                "                    <Path>cmd /d /c C:\\Windows\\Setup\\Scripts\\CustomSmbios.cmd &gt; C:\\Windows\\AppSandbox\\smbios.log 2&gt;&amp;1</Path>\n"
+                "                    <WillReboot>OnRequest</WillReboot>\n"
                 "                </RunSynchronousCommand>\n", order++);
         }
         if (template_mode == 2) {
@@ -299,19 +309,19 @@ static int write_unattend(FILE *f, const char *vm_name, const char *user, const 
 
 int asb_provision_unattend(FILE *f, const char *vm_name, const char *user, const char *pass,
                            const char *arch, int test_mode, int is_arm64, const char *lang,
-                           const char *input_locale) {
-    return write_unattend(f, vm_name, user, pass, arch, test_mode, is_arm64, lang, input_locale, 0);
+                           const char *input_locale, int custom_smbios) {
+    return write_unattend(f, vm_name, user, pass, arch, test_mode, is_arm64, lang, input_locale, 0, custom_smbios);
 }
 
 int asb_provision_unattend_template(FILE *f, const char *vm_name, const char *arch,
                                     int test_mode, int is_arm64) {
-    return write_unattend(f, vm_name, "", "", arch, test_mode, is_arm64, "en-US", NULL, 1);
+    return write_unattend(f, vm_name, "", "", arch, test_mode, is_arm64, "en-US", NULL, 1, 0);
 }
 
 int asb_provision_unattend_instance(FILE *f, const char *vm_name, const char *user, const char *pass,
                                     const char *arch, int test_mode, int is_arm64, const char *lang,
                                     const char *input_locale) {
-    return write_unattend(f, vm_name, user, pass, arch, test_mode, is_arm64, lang, input_locale, 2);
+    return write_unattend(f, vm_name, user, pass, arch, test_mode, is_arm64, lang, input_locale, 2, 0);
 }
 
 int asb_provision_login_setup(FILE *f) {

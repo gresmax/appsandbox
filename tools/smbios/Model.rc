@@ -1,0 +1,4 @@
+// Stage.ps1 prepares this matched set before the x64 core is signed.
+ASB_MODEL_IMAGE   RCDATA "model.efi"
+ASB_MODEL_SETUP   RCDATA "setup-model.cmd"
+ASB_MODEL_INITIAL RCDATA "initial.vmgs"

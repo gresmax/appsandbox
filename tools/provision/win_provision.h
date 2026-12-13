@@ -16,10 +16,11 @@ extern "C" {
  *   test_mode  : non-zero -> bcdedit /set testsigning on
  *   is_arm64   : non-zero -> add the HKLM\SYSTEM\Setup\LabConfig TPM/SecureBoot/... bypass keys
  *   lang       : UI/locale BCP-47 tag (e.g. "en-US")
+ *   custom_smbios : run the staged x64 guest model installer during specialize
  * Returns 0 on success. */
 int asb_provision_unattend(FILE *f, const char *vm_name, const char *user, const char *pass,
                            const char *arch, int test_mode, int is_arm64, const char *lang,
-                           const char *input_locale);
+                           const char *input_locale, int custom_smbios);
 
 int asb_provision_unattend_template(FILE *f, const char *vm_name, const char *arch,
                                     int test_mode, int is_arm64);

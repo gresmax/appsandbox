@@ -1411,7 +1411,7 @@ BOOL generate_unattend_vhdx(const wchar_t *output_path,
                              const wchar_t *admin_pass,
                              BOOL test_mode,
                              const wchar_t *lang,
-                             const wchar_t *input_locale)
+                             const wchar_t *input_locale, BOOL custom_smbios)
 {
     FILE *f;
     char vm_u[64], user_u[256], pass_u[512], lang_u[32], input_u[128];
@@ -1440,7 +1440,7 @@ BOOL generate_unattend_vhdx(const wchar_t *output_path,
 
     rc = asb_provision_unattend(f, vm_u, user_u, pass_u,
                                 ASB_IS_ARM64 ? "arm64" : "amd64",
-                                test_mode ? 1 : 0, ASB_IS_ARM64, lang_u, input_u);
+                                test_mode ? 1 : 0, ASB_IS_ARM64, lang_u, input_u, custom_smbios);
 
     fclose(f);
     SecureZeroMemory(pass_u, sizeof pass_u);
@@ -1489,17 +1489,13 @@ BOOL generate_vhdx_setup_cmd(const wchar_t *output_path, BOOL nat_network)
    script additionally installs the AppSandboxSHM (ivshmem) + NetKVM (virtio-net) PCI
    drivers; both steps are if-exist-guarded and a no-op on a Windows host (no 1af4 PCI
    device present). "wb" keeps the generator's exact CRLF bytes. */
-BOOL generate_vhdx_setupcomplete(const wchar_t *output_path, BOOL ssh_enabled,
-                                  BOOL custom_smbios, BOOL secure)
+BOOL generate_vhdx_setupcomplete(const wchar_t *output_path, BOOL ssh_enabled)
 {
     FILE *sc;
     int rc;
     if (_wfopen_s(&sc, output_path, L"wb") != 0 || !sc)
         return FALSE;
     rc = asb_provision_setupcomplete(sc, ssh_enabled ? SSH_MSI_NAME_A : NULL, 0);
-    if (!rc && custom_smbios)
-        fprintf(sc, "call \"%%SystemRoot%%\\Setup\\Scripts\\CustomSmbios.cmd\" %s >> \"%%SystemRoot%%\\AppSandbox\\smbios.log\" 2>&1\r\n",
-                secure ? "secure" : "direct");
     BOOL ok = !rc && !ferror(sc);
     return fclose(sc) == 0 && ok;
 }
@@ -1570,7 +1566,7 @@ int generate_vhdx_manifest(const wchar_t *manifest_path,
                             const wchar_t *staging_dir,
                             const wchar_t *res_dir,
                             const void *gpu_shares_ptr,
-                            BOOL ssh_enabled, BOOL custom_smbios, BOOL secure)
+                            BOOL ssh_enabled, BOOL custom_smbios)
 {
     const GpuDriverShareList *gpu_shares = (const GpuDriverShareList *)gpu_shares_ptr;
     FILE *mf;
@@ -1602,14 +1598,12 @@ int generate_vhdx_manifest(const wchar_t *manifest_path,
     }
 
     if (custom_smbios) {
-        static const wchar_t *files[] = {
-            L"CustomSmbios.cmd", L"model-sbat.efi", L"shimx64.efi", L"mmx64.efi"
-        };
-        for (int i = 0; i < (secure ? 4 : 2); ++i) {
-            if (swprintf_s(src, MAX_PATH, L"%s\\smbios\\%s", res_dir, files[i]) < 0 ||
+        static const wchar_t *files[] = { L"CustomSmbios.cmd", L"model.efi" };
+        for (size_t i = 0; i < ARRAYSIZE(files); ++i) {
+            if (swprintf_s(src, MAX_PATH, L"%s\\%s", staging_dir, files[i]) < 0 ||
                 GetFileAttributesW(src) == INVALID_FILE_ATTRIBUTES ||
                 fwprintf(mf, L"%s\t\\Windows\\Setup\\Scripts\\%s\n", src, files[i]) < 0) {
-                ui_log(L"Custom SMBIOS: cannot stage resources\\smbios\\%s", files[i]);
+                ui_log(L"Custom SMBIOS: cannot stage %s", files[i]);
                 fclose(mf);
                 return -1;
             }

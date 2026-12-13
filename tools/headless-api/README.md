@@ -271,8 +271,8 @@ Paths refer to files and directories on the host running AppSandbox.
 | `adminPass` | Required, nonempty guest account password. Ubuntu: at least 6 characters and at most 255 UTF-8 bytes. Windows: at most 127 UTF-16 code units. Native macOS: at least 4 characters and at most 127 UTF-8 bytes. |
 | `openDisplayOnStart` | Windows host VM creation. Set to `false` to keep the viewer closed during installation and subsequent starts. When omitted, Windows Test Mode guests start with the viewer closed. |
 | `testMode` | Windows 11 guests only. Disable Secure Boot and enable Windows test-signing. |
-| `customSmbios` | Optional boolean, default false. New Windows x64 installations from ISO with a password only. Setup stages the guest model for the next boot. Restart after installation. |
-| `secureBoot` | Only with `customSmbios: true`. Defaults to true except in Test Mode, which requires false. True requests the Microsoft third-party UEFI CA update in the guest and requires manual image hash approval in the firmware console. False disables Secure Boot for this guest and starts the model directly. |
+| `customSmbios` | Optional boolean, default false. Requires a fresh Windows x64 ISO install with a password and a build containing the guest model. Windows Setup restarts automatically before the first sign-in. |
+| `secureBoot` | Only with `customSmbios: true`. Defaults to true except in Test Mode, which requires false. True uses the Microsoft Windows guest trust database plus the exact bundled EFI image digest. No firmware console interaction is required. False disables Secure Boot in this guest. |
 | `sshEnabled` | Provision SSH and forward a loopback port. |
 | `sshDeployKey` | Deploy the AppSandbox public key for passwordless SSH; requires `sshEnabled: true`. |
 | `isTemplate` | Create a template through the VM creation route. `create_template()` provides a dedicated template creation method. Templates cannot be created from another template. |
