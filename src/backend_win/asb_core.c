@@ -231,6 +231,7 @@ typedef struct {
     wchar_t vhdx_path[MAX_PATH];
     AsbTemplateId unique_id;
     DWORD hdd_gb;
+    DWORD firmware;
 } TemplateInfo;
 static TemplateInfo g_templates[ASB_MAX_TEMPLATES];
 static int g_template_count = 0;
@@ -760,6 +761,7 @@ static BOOL save_vm_list(void)
         asb_template_id_format_w(g_templates[i].unique_id,template_id);
         fwprintf(f,L"Id=%s\n",template_id);
         fwprintf(f,L"HddGB=%lu\n",g_templates[i].hdd_gb);
+        fwprintf(f,L"TemplateFirmware=%lu\n",g_templates[i].firmware);
         fwprintf(f, L"Name=%s\n", g_templates[i].name);
         fwprintf(f, L"OsType=%s\n", g_templates[i].os_type);
         fwprintf(f, L"ImagePath=%s\n", g_templates[i].image_path);
@@ -794,8 +796,9 @@ static BOOL save_vm_list(void)
             fwprintf(f, L"ResourcesIso=%s\n", VM_AT(i).resources_iso_path);
         if (VM_AT(i).nat_ip[0] != '\0')
             fwprintf(f, L"NatIp=%S\n", VM_AT(i).nat_ip);
-        if (VM_AT(i).is_template)
-            fwprintf(f, L"IsTemplate=1\n");
+        if (VM_AT(i).is_template) {
+            fwprintf(f, L"IsTemplate=1\nTemplateFirmware=%lu\n", VM_AT(i).template_firmware);
+        }
         if (VM_AT(i).start_without_display)
             fwprintf(f, L"StartWithoutDisplay=1\n");
         if (VM_AT(i).test_mode)
@@ -930,6 +933,8 @@ static void load_vm_list(void)
                 tpl->unique_id=asb_resource_id_load_w(line+3,1,&identities_changed);
             else if (wcsncmp(line,L"HddGB=",6)==0)
                 tpl->hdd_gb=(DWORD)_wtoi(line+6);
+            else if (!wcsncmp(line,L"TemplateFirmware=",17))
+                tpl->firmware=(DWORD)_wtoi(line+17);
             else if (wcsncmp(line, L"Name=", 5) == 0)
                 wcsncpy_s(tpl->name, 256, line + 5, _TRUNCATE);
             else if (wcsncmp(line, L"OsType=", 7) == 0)
@@ -998,6 +1003,8 @@ static void load_vm_list(void)
             WideCharToMultiByte(CP_UTF8, 0, line + 6, -1, vm->nat_ip, sizeof(vm->nat_ip), NULL, NULL);
         else if (wcsncmp(line, L"IsTemplate=", 11) == 0)
             vm->is_template = (_wtoi(line + 11) != 0);
+        else if (!wcsncmp(line,L"TemplateFirmware=",17))
+            vm->template_firmware=(DWORD)_wtoi(line+17);
         else if (wcsncmp(line, L"StartWithoutDisplay=", 20) == 0)
             vm->display_suppressed = vm->start_without_display = (_wtoi(line + 20) != 0);
         else if (wcsncmp(line, L"TestMode=", 9) == 0)
@@ -1115,6 +1122,7 @@ static void scan_templates(void)
 
         {
             TemplateInfo *ti = &g_templates[g_template_count];
+            ZeroMemory(ti, sizeof(*ti));
             ti->unique_id=asb_vm_id_new();
             if (!ti->unique_id) break;
             ULONGLONG virtual_bytes=0;
@@ -1128,6 +1136,8 @@ static void scan_templates(void)
             if (_wfopen_s(&jf, json_path, L"r") == 0 && jf) {
                 while (fgetws(line, 1024, jf)) {
                     wchar_t *p;
+                    if (swscanf_s(line, L" \"template_firmware\": %lu", &ti->firmware) == 1)
+                        continue;
                     if ((p = wcsstr(line, L"\"os_type\"")) != NULL) {
                         p = wcschr(p + 9, L':');
                         if (p) { p = wcschr(p, L'"'); if (p) { wchar_t *end; p++; end = wcschr(p, L'"');
@@ -1228,8 +1238,8 @@ static void asb_hcs_state_changed(VmInstance *instance, DWORD event)
                 swprintf_s(tmp, MAX_PATH, L"%s\\resources.iso", tpl_dir); DeleteFileW(tmp);
                 swprintf_s(jp, MAX_PATH, L"%s\\%s.json", tpl_dir, instance->name);
                 { FILE *jf; if (_wfopen_s(&jf, jp, L"w,ccs=UTF-8") == 0 && jf) {
-                    fwprintf(jf, L"{\n  \"os_type\": \"%s\",\n  \"image_path\": \"%s\"\n}\n",
-                             instance->os_type, instance->image_path);
+                    fwprintf(jf, L"{\n  \"template_firmware\": %lu,\n  \"os_type\": \"%s\",\n  \"image_path\": \"%s\"\n}\n",
+                             instance->template_firmware, instance->os_type, instance->image_path);
                     fclose(jf);
                 }}
                 asb_log(L"Template \"%s\" created successfully.", instance->name);
@@ -1240,6 +1250,7 @@ static void asb_hcs_state_changed(VmInstance *instance, DWORD event)
                     ZeroMemory(ti, sizeof(*ti));
                     ti->unique_id=instance->unique_id;
                     ti->hdd_gb=instance->hdd_gb;
+                    ti->firmware=instance->template_firmware;
                     wcscpy_s(ti->name, 256, instance->name);
                     wcscpy_s(ti->os_type, 32, instance->os_type);
                     wcscpy_s(ti->image_path, MAX_PATH, instance->image_path);
@@ -1682,7 +1693,7 @@ static DWORD WINAPI vhdx_create_thread(LPVOID param)
             args->result = iso_create_instance_resources(args->config.resources_iso_path,
                 args->config.name, args->config.admin_user, args->config.admin_pass,
                 res_dir, args->config.ssh_enabled, args->config.network_mode == NET_NAT,
-                args->language, staging, args->firmware.custom_smbios);
+                args->language, staging, args->config.test_mode, args->firmware.custom_smbios);
         }
         if (FAILED(args->result)) {
             swprintf_s(args->error_msg, 512, L"Template instance preparation failed (0x%08X)", args->result);
@@ -3656,7 +3667,7 @@ ASB_API HRESULT asb_vm_create_with_firmware(const AsbVmConfig *config, const Asb
 
     if (image_index < 0 || (image_index && (selected.template_id || _wcsicmp(selected.os_type, L"Windows"))))
         return E_INVALIDARG;
-    if (custom && (ASB_IS_ARM64 || selected.is_template ||
+    if (custom && (ASB_IS_ARM64 ||
         _wcsicmp(selected.os_type, L"Windows") || (!selected.template_id && (!selected.image_path || !*selected.image_path)) ||
         !selected.password || !*selected.password || (selected.test_mode && firmware->secure_boot))) {
         asb_log(L"Custom SMBIOS requires a new x64 Windows VM from ISO or template. Test Mode requires Secure Boot off.");
@@ -3719,9 +3730,10 @@ ASB_API HRESULT asb_vm_create_with_firmware(const AsbVmConfig *config, const Asb
     if (config->gpu_id && config->gpu_id[0])
         wcscpy_s(cfg.gpu_id, ARRAYSIZE(cfg.gpu_id), find_gpu(config->gpu_id)->interface_path);
     cfg.network_mode = config->network_mode;
-    cfg.test_mode = config->test_mode;
-    cfg.disable_secure_boot = custom && !firmware->secure_boot && !cfg.test_mode;
-    cfg.ssh_enabled = config->ssh_enabled;
+    /* Sysprep runs with standard firmware. Specialize each copy independently. */
+    cfg.test_mode = !config->is_template && config->test_mode;
+    cfg.disable_secure_boot = !config->is_template && custom && !firmware->secure_boot && !cfg.test_mode;
+    cfg.ssh_enabled = !config->is_template && config->ssh_enabled;
     /* Key deploy needs SSH; prepare the AppSandbox keypair now so the build path
        stores the public key on the instance (the agent deploys it at runtime). */
     cfg.ssh_deploy_key = config->ssh_deploy_key && config->ssh_enabled;
@@ -3835,7 +3847,7 @@ ASB_API HRESULT asb_vm_create_with_firmware(const AsbVmConfig *config, const Asb
     inst = &VM_AT(g_vm_count);
     ZeroMemory(inst, sizeof(VmInstance));
     inst->start_without_display = open_on_start ? !*open_on_start :
-        (cfg.test_mode && _wcsicmp(cfg.os_type, L"Windows") == 0);
+        (config->test_mode && _wcsicmp(cfg.os_type, L"Windows") == 0);
     inst->display_suppressed = inst->start_without_display;
     do { inst->unique_id = asb_vm_id_new(); }
     while (inst->unique_id && asb_find_vm_by_id(inst->unique_id));
@@ -3913,6 +3925,12 @@ ASB_API HRESULT asb_vm_create_with_firmware(const AsbVmConfig *config, const Asb
             update_vm_gpu_name(inst);
             inst->network_mode = cfg.network_mode;
             inst->is_template = is_template_create;
+            if (is_template_create) {
+                inst->template_firmware = ASB_TEMPLATE_DEFAULTS |
+                    (custom ? ASB_TEMPLATE_CUSTOM : 0) |
+                    (config->test_mode ? ASB_TEMPLATE_TEST : 0) |
+                    (custom && !firmware->secure_boot && !config->test_mode ? ASB_TEMPLATE_DIRECT : 0);
+            }
             inst->test_mode = cfg.test_mode;
             inst->disable_secure_boot = cfg.disable_secure_boot;
             inst->firmware_console = cfg.firmware_console;
@@ -3940,7 +3958,7 @@ ASB_API HRESULT asb_vm_create_with_firmware(const AsbVmConfig *config, const Asb
                 goto build_failed;
             }
             args->windows_image_index = image_index ? image_index : 1;
-            if (firmware) args->firmware = *firmware;
+            if (firmware && !is_template_create) args->firmware = *firmware;
             memcpy(&args->config, &cfg, sizeof(VmConfig));
             SecureZeroMemory(cfg.admin_pass, sizeof(cfg.admin_pass));
             args->vm_unique_id = inst->unique_id;
@@ -4947,6 +4965,11 @@ ASB_API int asb_template_count(void) { return g_template_count; }
 ASB_API AsbTemplateId asb_template_id(int index)
 {
     return index>=0 && index<g_template_count?g_templates[index].unique_id:0;
+}
+
+ASB_API DWORD asb_template_firmware(int index)
+{
+    return index >= 0 && index < g_template_count ? g_templates[index].firmware : 0;
 }
 
 ASB_API DWORD asb_template_hdd_gb(int index)

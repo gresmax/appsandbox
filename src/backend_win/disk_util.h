@@ -64,7 +64,7 @@ HRESULT iso_create_instance_resources(const wchar_t *iso_path,
                                        BOOL ssh_enabled,
                                        BOOL nat_network,
                                        const wchar_t *lang, const wchar_t *staging,
-                                       BOOL custom_smbios);
+                                       BOOL test_mode, BOOL custom_smbios);
 
 /* ---- VHDX-First VM Creation (no resources ISO) ---- */
 

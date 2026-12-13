@@ -85,6 +85,7 @@ typedef struct {
     volatile LONG display_monitor_state;
     volatile LONG sas_supported;
     BOOL        idd_ready;        /* TRUE once the agent reports the display driver is up (idd_status:ok) */
+    DWORD       template_firmware; /* Clone defaults, never guest firmware state */
     BOOL        is_template;     /* TRUE = template VM (sysprep after install) */
     BOOL        install_complete; /* TRUE after guest agent first comes online */
     BOOL        test_mode;       /* TRUE = no Secure Boot (for test-signed drivers) */

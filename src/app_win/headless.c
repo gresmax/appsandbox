@@ -332,6 +332,12 @@ static int append_template_json(char *out,int cap,int pos,AsbTemplateId id)
     pos=append_wstr(out,cap,pos,asb_api_guest_os_type(index>=0?asb_template_os_type(index):builder->os_type));
     pos+=sprintf_s(out+pos,cap-pos,",\"osName\":");
     pos=append_wstr(out,cap,pos,asb_api_guest_os_name(index>=0?asb_template_os_type(index):builder->os_type));
+    DWORD flags=index>=0?asb_template_firmware(index):builder->template_firmware;
+    if (flags & ASB_TEMPLATE_DEFAULTS)
+        pos+=sprintf_s(out+pos,cap-pos,",\"customSmbios\":%s,\"testMode\":%s,\"secureBoot\":%s",
+            flags & ASB_TEMPLATE_CUSTOM ? "true":"false",
+            flags & ASB_TEMPLATE_TEST ? "true":"false",
+            flags & (ASB_TEMPLATE_DIRECT | ASB_TEMPLATE_TEST) ? "false":"true");
     pos+=sprintf_s(out+pos,cap-pos,",\"hddGb\":%lu,\"ready\":%s,\"state\":\"%s\",\"building\":%s,\"progress\":%d}",
         index>=0?asb_template_hdd_gb(index):builder->hdd_gb,index>=0?"true":"false",
         index>=0?"ready":"building",index>=0?"false":"true",index>=0?100:builder->vhdx_progress);
@@ -1527,6 +1533,12 @@ static int handle_request(PHTTP_REQUEST req)
                 }
             }
             if (api_json_get_int(body, L"networkMode", &iv)) cfg.network_mode = iv;
+            DWORD defaults = 0;
+            if (tpl[0] || template_id) {
+                AsbTemplateId source = template_id ? template_id : asb_template_id_by_name(tpl);
+                defaults = asb_template_firmware(asb_template_index_by_id(source));
+            }
+            cfg.test_mode = !!(defaults & ASB_TEMPLATE_TEST);
             if (api_json_get_bool(body, L"testMode", &bv)) cfg.test_mode = bv;
             if (api_json_get_bool(body, L"sshEnabled", &bv)) cfg.ssh_enabled = bv;
             if (api_json_get_bool(body, L"sshDeployKey", &bv)) cfg.ssh_deploy_key = bv;
@@ -1605,7 +1617,10 @@ static int handle_request(PHTTP_REQUEST req)
                     send_err(req->RequestId,400,"Bad Request","invalid_arg","openDisplayOnStart must be a boolean.");
                     return 0;
                 }
-                AsbFirmwareOptions firmware = { FALSE, !cfg.test_mode };
+                AsbFirmwareOptions firmware = {
+                    !!(defaults & ASB_TEMPLATE_CUSTOM),
+                    !cfg.test_mode && !(defaults & ASB_TEMPLATE_DIRECT)
+                };
                 if (api_json_has_key(body, L"customSmbios") &&
                     !api_json_get_bool(body, L"customSmbios", &firmware.custom_smbios)) {
                     SecureZeroMemory(pass, sizeof(pass));

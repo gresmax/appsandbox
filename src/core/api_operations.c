@@ -42,7 +42,7 @@ const char *asb_api_operations_json(void)
         OP("vm_delete","Delete a VM. Template IDs and template resources are rejected.","POST","/vm-ids/{vm_id}/delete",VM,"\"vm_id\"") ","
         OP("template_list","List completed templates and their persistent template IDs.","GET","/templates","","") ","
         OP("template_status","Read a template or template build by template ID.","GET","/template-ids/{template_id}",TEMPLATE,"\"template_id\"") ","
-        OP("template_create","Create a template, using template-specific resource identity.","POST","/templates",CONFIG,"\"name\",\"osType\"") ","
+        OP("template_create","Create a template, using template-specific resource identity.","POST","/templates",CONFIG FIRMWARE_CREATE,"\"name\",\"osType\"") ","
         OP("template_delete","Delete a template or cancel its build. Ordinary VMs are rejected.","DELETE","/template-ids/{template_id}",TEMPLATE,"\"template_id\"") ","
         OP("display_status","Read passive viewer readiness and the saved display watcher setting. The setting is null until guest support is confirmed.","GET","/vm-ids/{vm_id}/display",VM,"\"vm_id\"") ","
         OP("display_configure","Configure an open viewer's fullscreen mode, supported with existing VMs. The optional automaticallyDisableExtraDisplays setting requires an updated Windows guest and is saved inside the VM. Provide at least one setting. Changes are asynchronous; read display_status to confirm.","PUT","/vm-ids/{vm_id}/display",VM ",\"automaticallyDisableExtraDisplays\":" BOOL ",\"fullscreen\":" BOOL,"\"vm_id\"") ","

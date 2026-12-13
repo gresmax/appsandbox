@@ -580,6 +580,15 @@ static void send_adapters(void)
     webview2_post(buf);
 }
 
+static void append_template_firmware(JsonBuilder *jb, int index)
+{
+    DWORD flags = asb_template_firmware(index);
+    if (!(flags & ASB_TEMPLATE_DEFAULTS)) return;
+    jb_bool(jb, L"customSmbios", !!(flags & ASB_TEMPLATE_CUSTOM));
+    jb_bool(jb, L"testMode", !!(flags & ASB_TEMPLATE_TEST));
+    jb_bool(jb, L"secureBoot", !(flags & (ASB_TEMPLATE_DIRECT | ASB_TEMPLATE_TEST)));
+}
+
 static void send_templates(void)
 {
     wchar_t buf[8192];
@@ -600,6 +609,7 @@ static void send_templates(void)
         jb_string(&jb, L"osType", asb_api_guest_os_type(asb_template_os_type(i)));
         jb_string(&jb, L"osName", asb_api_guest_os_name(asb_template_os_type(i)));
         jb_int(&jb, L"hddGb", (int)asb_template_hdd_gb(i));
+        append_template_firmware(&jb, i);
         jb_object_end(&jb);
     }
     jb_array_end(&jb);
@@ -661,6 +671,7 @@ static void send_full_state(void)
             jb_string(&jb, L"osType", asb_api_guest_os_type(asb_template_os_type(i)));
             jb_string(&jb, L"osName", asb_api_guest_os_name(asb_template_os_type(i)));
             jb_int(&jb, L"hddGb", (int)asb_template_hdd_gb(i));
+            append_template_firmware(&jb, i);
             jb_object_end(&jb);
         }
         jb_array_end(&jb);

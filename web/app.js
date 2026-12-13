@@ -519,6 +519,7 @@ document.getElementById('new-network-form').onsubmit = function(event) {
 
 var currentTemplates = [];
 var selectedTemplateId = null;
+var firmwareBeforeTemplate = null;
 
 function templatesForSelectedOS() {
     var osType = document.getElementById('os-type').value;
@@ -592,6 +593,20 @@ function selectTemplate(value, label) {
     }
     var template = currentTemplates.find(function(t) { return t.name === value; });
     selectedTemplateId = template ? template.id || null : null;
+    var defaults = template && typeof template.customSmbios === 'boolean' ? template : null;
+    if (supportsCustomSmbios() && (defaults || firmwareBeforeTemplate)) {
+        var test = document.getElementById('test-mode');
+        var custom = document.getElementById('custom-smbios');
+        var secure = document.getElementById('smbios-secure');
+        if (!firmwareBeforeTemplate)
+            firmwareBeforeTemplate = { testMode: test.checked, customSmbios: custom.checked, secureBoot: secure.checked };
+        var settings = defaults || firmwareBeforeTemplate;
+        test.checked = settings.testMode;
+        custom.checked = settings.customSmbios;
+        updateFirmwareOptions();
+        secure.checked = !test.checked && settings.secureBoot !== false;
+    }
+    if (!defaults) firmwareBeforeTemplate = null;
     updateDiskMinimum();
     updateCreateButtons();
 }
@@ -727,12 +742,22 @@ function updateFirmwareOptions() {
     if (!supported) custom.checked = false;
     if (!custom.checked || test || secure.disabled) secure.checked = !test;
     secure.disabled = !custom.checked || test;
-    note.hidden = !custom.checked;
+    var source = currentTemplates.find(function(t) { return t.id === selectedTemplateId; });
+    var legacy = source && typeof source.customSmbios !== 'boolean';
+    note.hidden = !supported || (!custom.checked && !legacy && !test);
+    if (legacy && !custom.checked) {
+        note.textContent = 'This template has no saved firmware settings. Select Custom SMBIOS here if needed.';
+        return;
+    }
+    if (!custom.checked) {
+        note.textContent = 'Test Mode turns off guest Secure Boot.';
+        return;
+    }
     note.textContent = secure.checked
         ? 'Windows Setup restarts automatically. Secure Boot trusts this App Sandbox x64 image in this VM only.'
         : 'Windows Setup restarts automatically with the App Sandbox x64 model. Guest Secure Boot will be off.';
     if (!document.getElementById('template-select').value)
-        note.textContent += ' Build Template saves only the disk. Choose firmware when creating each VM.';
+        note.textContent += ' Build Template saves these firmware defaults for new VMs.';
 }
 
 function createValidationError(isTemplate) {
@@ -853,8 +878,8 @@ function hidePassword() {
 
 /* ---- Create VM ---- */
 
-function gatherConfig(isTemplate) {
-    var custom = !isTemplate && supportsCustomSmbios() && document.getElementById('custom-smbios').checked;
+function gatherConfig() {
+    var custom = supportsCustomSmbios() && document.getElementById('custom-smbios').checked;
     var osType = document.getElementById('os-type').value;
     var gpu = selectedGpu('gpu-mode');
     /* Same ISO-picker path for Windows and Linux. The cloud-image
@@ -880,7 +905,7 @@ function gatherConfig(isTemplate) {
         adminPass:   document.getElementById('admin-pass').value,
         adminConfirm: document.getElementById('admin-confirm').value,
         testMode:    document.getElementById('test-mode').checked,
-        customSmbios: custom || undefined,
+        customSmbios: supportsCustomSmbios() ? custom : undefined,
         secureBoot: custom
             ? document.getElementById('smbios-secure').checked : undefined,
         sshEnabled:  document.getElementById('ssh-enabled').checked,
@@ -1026,7 +1051,7 @@ function onCreateVm() {
 function onCreateTemplate() {
     var error = createValidationError(true);
     if (error) { sendCmd('log', { message: error }); updateCreateButtons(); return; }
-    var cfg = gatherConfig(true);
+    var cfg = gatherConfig();
     cfg.isTemplate = true;
     sendCmd('createVm', cfg);
     clearCreateForm();

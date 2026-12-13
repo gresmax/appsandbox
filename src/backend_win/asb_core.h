@@ -251,6 +251,14 @@ ASB_API int     asb_template_count(void);
 ASB_API AsbTemplateId asb_template_id(int index);
 ASB_API AsbTemplateId asb_template_id_by_name(const wchar_t *name);
 ASB_API DWORD asb_template_hdd_gb(int index);
+/* Zero identifies older templates without recorded firmware preferences. */
+enum {
+    ASB_TEMPLATE_DEFAULTS = 1,
+    ASB_TEMPLATE_CUSTOM = 2,
+    ASB_TEMPLATE_TEST = 4,
+    ASB_TEMPLATE_DIRECT = 8
+};
+ASB_API DWORD asb_template_firmware(int index);
 ASB_API int asb_template_index_by_id(AsbTemplateId id);
 ASB_API HRESULT asb_template_delete_by_id(AsbTemplateId id);
 ASB_API const wchar_t *asb_template_name(int index);

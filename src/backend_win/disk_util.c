@@ -1049,7 +1049,7 @@ static BOOL generate_unattend_instance(const wchar_t *output_path,
                                         const wchar_t *vm_name,
                                         const wchar_t *admin_user,
                                         const wchar_t *admin_pass,
-                                        const wchar_t *lang, BOOL custom_smbios)
+                                        const wchar_t *lang, BOOL test_mode, BOOL custom_smbios)
 {
     FILE *f;
     char name_u[64], user_u[256], pass_u[512], lang_u[128], input_u[512];
@@ -1068,7 +1068,7 @@ static BOOL generate_unattend_instance(const wchar_t *output_path,
         return FALSE;
     }
     int rc = asb_provision_unattend_instance(f, name_u, user_u, pass_u,
-        ASB_IS_ARM64 ? "arm64" : "amd64", 0, ASB_IS_ARM64, lang_u, input_u, custom_smbios);
+        ASB_IS_ARM64 ? "arm64" : "amd64", test_mode, ASB_IS_ARM64, lang_u, input_u, custom_smbios);
     SecureZeroMemory(pass_u, sizeof(pass_u));
     if (fclose(f) != 0) rc = -1;
     return rc == 0;
@@ -1339,7 +1339,7 @@ HRESULT iso_create_instance_resources(const wchar_t *iso_path,
                                        BOOL ssh_enabled,
                                        BOOL nat_network,
                                        const wchar_t *lang, const wchar_t *staging,
-                                       BOOL custom_smbios)
+                                       BOOL test_mode, BOOL custom_smbios)
 {
     wchar_t file_path[MAX_PATH];
     HRESULT hr;
@@ -1355,7 +1355,7 @@ HRESULT iso_create_instance_resources(const wchar_t *iso_path,
 
     /* unattend.xml (NOT autounattend.xml — post-sysprep mini-setup uses this name) */
     swprintf_s(file_path, MAX_PATH, L"%s\\unattend.xml", staging);
-    if (!generate_unattend_instance(file_path, vm_name, admin_user, admin_pass, lang, custom_smbios)) {
+    if (!generate_unattend_instance(file_path, vm_name, admin_user, admin_pass, lang, test_mode, custom_smbios)) {
         ui_log(L"Error: failed to write instance unattend.xml");
         SecureZeroMemory(admin_pass, wcslen(admin_pass) * sizeof(wchar_t));
         return E_FAIL;
