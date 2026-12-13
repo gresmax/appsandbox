@@ -33,10 +33,10 @@ git -C out/edk2 sparse-checkout set MdePkg/Include
 ./tools/smbios/Build.ps1 -Edk2 out/edk2 -Thumbprint $thumbprint
 ```
 
-## Secure Boot experiment
+## Secure Boot with signed shim
 
 The direct boot instructions below are for a guest with Secure Boot off.
-For the Secure Boot experiment keep the MicrosoftWindows template and leave
+For Secure Boot keep the MicrosoftWindows template and leave
 both `DisableSecureBoot` and `TestMode` unset. Keep the existing Windows
 boot entry and VM guest state file. The firmware console is optional.
 
@@ -56,11 +56,52 @@ The owner must verify the exact EFI image digest in MokManager before
 authorizing that build. The Authenticode SHA-256 digest differs from the
 whole-file hash printed by Get-FileHash. Rebuilds can change both.
 
+### Guest setup and validation
+
+1. Check BitLocker recovery options and protection status first. Back up
+   the guest, including its firmware state. Keep Windows Boot Manager first
+   during setup. Confirm that Windows starts normally and
+   `Confirm-SecureBootUEFI` returns `True` before testing a new entry.
+2. Obtain matching signed binaries from the Debian 13 packages
+   `shim-signed` and `shim-helpers-amd64-signed`. Verify their package
+   checksums against the Debian archive. Copy the following files to a
+   **new folder on the guest EFI partition**. Never overwrite an existing
+   bootloader or the host EFI partition.
+
+   | Source | Destination relative to the guest EFI partition |
+   | --- | --- |
+   | `shimx64.efi.signed` | `EFI\AppSandboxSecure\shimx64.efi` |
+   | `mmx64.efi.signed` | `EFI\AppSandboxSecure\mmx64.efi` |
+   | Locally built `model.efi` with SBAT | `EFI\AppSandboxSecure\grubx64.efi` |
+
+3. Use the guest BCDEdit procedure below with a new entry named
+   `App Sandbox Secure Boot` and path `\EFI\AppSandboxSecure\shimx64.efi`.
+   Set only a one-time boot sequence. Open the firmware console during boot.
+4. On first use shim refuses the untrusted second stage. The owner can use
+   **Enroll hash from disk** in MokManager and **View key 0** to compare
+   the image digest with the Authenticode digest of the local build.
+   Stop if the digest differs. Keep validation enabled. Approve only that
+   individual file and reboot. The one-time boot selection has now been
+   consumed. Select the same entry for one more trial before making it first.
+5. After a successful trial, place the verified entry first with BCDEdit
+   as in step 5 below. Keep Windows Boot Manager available as a fallback.
+   Check the guest again after a second cold start. To undo, put Windows
+   Boot Manager first, remove only the added secure entry and its files,
+   and review any additional guest trust with the owner.
+
 After a cold boot run [Test-SecureModel.ps1](Test-SecureModel.ps1) in an
 elevated PowerShell session inside the guest. It checks firmware Secure Boot
 status, both Windows model fields and the raw SMBIOS bytes. Windows merely
 starting after a one-time boot selection is insufficient evidence, because
 the firmware can fall back to Windows Boot Manager.
+
+On Windows 11 x64, both a fresh guest and an existing GPU-PV guest passed
+the one-time trial and a subsequent cold start with the saved boot order.
+The existing guest also passed after restarting the manager with the firmware
+console disabled. `Confirm-SecureBootUEFI` returned `True`, System Model and
+BaseBoard Product showed `App Sandbox x64` in msinfo32, and all five original
+descriptions were replaced in the raw table. These results apply to the
+tested image. Recheck after rebuilding it or changing firmware policy.
 
 ## Configure one guest for direct boot
 
