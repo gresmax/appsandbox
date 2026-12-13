@@ -1641,6 +1641,20 @@ static DWORD WINAPI vhdx_create_thread(LPVOID param)
     int manifest_count;
     HRESULT hr;
 
+    /* Create staging directory */
+    swprintf_s(staging, MAX_PATH, L"%s\\_vhdx_staging", args->vhdx_dir);
+    CreateDirectoryW(staging, NULL);
+
+    if (args->firmware.custom_smbios &&
+        (!write_model_resource(L"ASB_MODEL_IMAGE", staging, L"model.efi") ||
+         !write_model_resource(L"ASB_MODEL_SETUP", staging, L"CustomSmbios.cmd") ||
+         (args->firmware.secure_boot &&
+          !write_model_resource(L"ASB_MODEL_INITIAL", args->vhdx_dir, L"vm.vmgs")))) {
+        args->result = E_FAIL;
+        wcscpy_s(args->error_msg, 512, L"Could not prepare fresh Custom SMBIOS guest files.");
+        goto done;
+    }
+
     if (args->template_copy) {
         asb_log(L"Copying template to an independent VHDX for \"%s\"...", args->config.name);
         args->result = vhdx_copy(args->config.vhdx_path, args->template_copy->source,
@@ -1668,7 +1682,7 @@ static DWORD WINAPI vhdx_create_thread(LPVOID param)
             args->result = iso_create_instance_resources(args->config.resources_iso_path,
                 args->config.name, args->config.admin_user, args->config.admin_pass,
                 res_dir, args->config.ssh_enabled, args->config.network_mode == NET_NAT,
-                args->language);
+                args->language, staging, args->firmware.custom_smbios);
         }
         if (FAILED(args->result)) {
             swprintf_s(args->error_msg, 512, L"Template instance preparation failed (0x%08X)", args->result);
@@ -1677,20 +1691,6 @@ static DWORD WINAPI vhdx_create_thread(LPVOID param)
         vm_save_language_json(args->config.vhdx_path, args->language);
         args->vhdx_created = TRUE;
         goto disk_ready;
-    }
-
-    /* Create staging directory */
-    swprintf_s(staging, MAX_PATH, L"%s\\_vhdx_staging", args->vhdx_dir);
-    CreateDirectoryW(staging, NULL);
-
-    if (args->firmware.custom_smbios &&
-        (!write_model_resource(L"ASB_MODEL_IMAGE", staging, L"model.efi") ||
-         !write_model_resource(L"ASB_MODEL_SETUP", staging, L"CustomSmbios.cmd") ||
-         (args->firmware.secure_boot &&
-          !write_model_resource(L"ASB_MODEL_INITIAL", args->vhdx_dir, L"vm.vmgs")))) {
-        args->result = E_FAIL;
-        wcscpy_s(args->error_msg, 512, L"Could not prepare fresh Custom SMBIOS guest files.");
-        goto done;
     }
 
     /* Generate unattend.xml */
@@ -1945,12 +1945,7 @@ disk_ready:
 done:
     if (FAILED(args->result)) release_extra_endpoints(args->config.extra_endpoints);
     SecureZeroMemory(args->config.admin_pass, sizeof(args->config.admin_pass));
-    /* Clean up staging dir */
-    {
-        wchar_t staging_dir[MAX_PATH];
-        swprintf_s(staging_dir, MAX_PATH, L"%s\\_vhdx_staging", args->vhdx_dir);
-        remove_dir_recursive(staging_dir);
-    }
+    remove_dir_recursive(staging);
 
     if (hReadPipe != INVALID_HANDLE_VALUE) CloseHandle(hReadPipe);
     if (hWritePipe != INVALID_HANDLE_VALUE) CloseHandle(hWritePipe);
@@ -3661,10 +3656,10 @@ ASB_API HRESULT asb_vm_create_with_firmware(const AsbVmConfig *config, const Asb
 
     if (image_index < 0 || (image_index && (selected.template_id || _wcsicmp(selected.os_type, L"Windows"))))
         return E_INVALIDARG;
-    if (custom && (ASB_IS_ARM64 || selected.template_id || selected.is_template ||
-        _wcsicmp(selected.os_type, L"Windows") || !selected.image_path || !*selected.image_path ||
+    if (custom && (ASB_IS_ARM64 || selected.is_template ||
+        _wcsicmp(selected.os_type, L"Windows") || (!selected.template_id && (!selected.image_path || !*selected.image_path)) ||
         !selected.password || !*selected.password || (selected.test_mode && firmware->secure_boot))) {
-        asb_log(L"Custom SMBIOS requires a fresh x64 Windows ISO install. Test Mode requires Secure Boot off.");
+        asb_log(L"Custom SMBIOS requires a new x64 Windows VM from ISO or template. Test Mode requires Secure Boot off.");
         return E_INVALIDARG;
     }
     if (custom && !FindResourceW(g_dll_module, L"ASB_MODEL_IMAGE", RT_RCDATA)) {

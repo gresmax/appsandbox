@@ -364,7 +364,7 @@ static BOOL write_unattend_xml(NSString *path, NSString *vmName, NSString *user,
                                     pass.length ? pass.UTF8String : "",
                                     "arm64", testMode ? 1 : 0, /*is_arm64=*/1,
                                     lang.length ? lang.UTF8String : "en-US",
-                                    inputLocale.UTF8String);
+                                    inputLocale.UTF8String, /*custom_smbios=*/0);
     fclose(fu);
     return rc == 0;
 }

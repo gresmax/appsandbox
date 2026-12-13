@@ -271,7 +271,7 @@ Paths refer to files and directories on the host running AppSandbox.
 | `adminPass` | Required, nonempty guest account password. Ubuntu: at least 6 characters and at most 255 UTF-8 bytes. Windows: at most 127 UTF-16 code units. Native macOS: at least 4 characters and at most 127 UTF-8 bytes. |
 | `openDisplayOnStart` | Windows host VM creation. Set to `false` to keep the viewer closed during installation and subsequent starts. When omitted, Windows Test Mode guests start with the viewer closed. |
 | `testMode` | Windows 11 guests only. Disable Secure Boot and enable Windows test-signing. |
-| `customSmbios` | Optional boolean, default false. Requires a fresh Windows x64 ISO install with a password and a build containing the guest model. Windows Setup restarts automatically before the first sign-in. |
+| `customSmbios` | Optional boolean, default false. Applies to `vm_create` from a Windows x64 ISO or a ready Windows template. Choose this per VM, independently of `template_create`. Requires a password and a build containing the guest model. Windows Setup restarts automatically before the first sign-in. |
 | `secureBoot` | Only with `customSmbios: true`. Defaults to true except in Test Mode, which requires false. True uses the Microsoft Windows guest trust database plus the exact bundled EFI image digest. No firmware console interaction is required. False disables Secure Boot in this guest. |
 | `sshEnabled` | Provision SSH and forward a loopback port. |
 | `sshDeployKey` | Deploy the AppSandbox public key for passwordless SSH; requires `sshEnabled: true`. |

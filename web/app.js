@@ -712,8 +712,7 @@ document.getElementById('disk-location-overlay').addEventListener('click', funct
 /* ---- Create buttons state ---- */
 
 function supportsCustomSmbios() {
-    return !hostBridge.isMac && document.getElementById('os-type').value === 'windows11' &&
-        !document.getElementById('template-select').value;
+    return !hostBridge.isMac && document.getElementById('os-type').value === 'windows11';
 }
 
 function updateFirmwareOptions() {
@@ -732,12 +731,12 @@ function updateFirmwareOptions() {
     note.textContent = secure.checked
         ? 'Windows Setup restarts automatically. Secure Boot trusts this App Sandbox x64 image in this VM only.'
         : 'Windows Setup restarts automatically with the App Sandbox x64 model. Guest Secure Boot will be off.';
+    if (!document.getElementById('template-select').value)
+        note.textContent += ' Build Template saves only the disk. Choose firmware when creating each VM.';
 }
 
 function createValidationError(isTemplate) {
     var osType = document.getElementById('os-type').value;
-    if (isTemplate && supportsCustomSmbios() && document.getElementById('custom-smbios').checked)
-        return 'Custom SMBIOS requires a fresh Windows sandbox.';
     if (isTemplate && osType !== 'windows11' && osType !== 'macos27')
         return 'Templates require a Windows or macOS guest.';
     if (isTemplate && document.getElementById('template-select').value)
@@ -779,7 +778,10 @@ function updateCreateButtons() {
     updateFirmwareOptions();
     refreshWindowsEditions();
     document.getElementById('btn-create').disabled = !!createValidationError(false);
-    document.getElementById('btn-create-template').disabled = !!createValidationError(true);
+    var build = document.getElementById('btn-create-template');
+    var reason = createValidationError(true);
+    build.disabled = !!reason;
+    build.title = reason || '';
 }
 
 /* Wire up change events */
@@ -851,7 +853,8 @@ function hidePassword() {
 
 /* ---- Create VM ---- */
 
-function gatherConfig() {
+function gatherConfig(isTemplate) {
+    var custom = !isTemplate && supportsCustomSmbios() && document.getElementById('custom-smbios').checked;
     var osType = document.getElementById('os-type').value;
     var gpu = selectedGpu('gpu-mode');
     /* Same ISO-picker path for Windows and Linux. The cloud-image
@@ -877,8 +880,8 @@ function gatherConfig() {
         adminPass:   document.getElementById('admin-pass').value,
         adminConfirm: document.getElementById('admin-confirm').value,
         testMode:    document.getElementById('test-mode').checked,
-        customSmbios: supportsCustomSmbios() && document.getElementById('custom-smbios').checked || undefined,
-        secureBoot: supportsCustomSmbios() && document.getElementById('custom-smbios').checked
+        customSmbios: custom || undefined,
+        secureBoot: custom
             ? document.getElementById('smbios-secure').checked : undefined,
         sshEnabled:  document.getElementById('ssh-enabled').checked,
         sshDeployKey: document.getElementById('ssh-deploy-key').checked
@@ -1023,7 +1026,7 @@ function onCreateVm() {
 function onCreateTemplate() {
     var error = createValidationError(true);
     if (error) { sendCmd('log', { message: error }); updateCreateButtons(); return; }
-    var cfg = gatherConfig();
+    var cfg = gatherConfig(true);
     cfg.isTemplate = true;
     sendCmd('createVm', cfg);
     clearCreateForm();

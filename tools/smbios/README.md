@@ -2,7 +2,7 @@
 
 ## Automatic installation
 
-For a fresh Windows 11 x64 VM from ISO, select **Custom SMBIOS** and leave
+For a fresh Windows 11 x64 VM from ISO or a template, select **Custom SMBIOS** and leave
 **Secure Boot** checked. The API equivalent is `customSmbios: true` with
 Test Mode off. Setup installs the bundled model in the guest EFI partition
 and requests its own restart during [specialize](https://learn.microsoft.com/en-us/windows-hardware/customize/desktop/unattend/microsoft-windows-deployment-runsynchronous-runsynchronouscommand-willreboot).
@@ -11,7 +11,7 @@ needed. Windows Boot Manager remains available. Test Mode still requires
 guest Secure Boot off.
 
 The setting only applies when creating a VM. The manager leaves existing
-guests, template clones and host firmware alone. It never replaces a VM's
+guests, the source template and host firmware alone. It never replaces a VM's
 existing guest state. Keep the guest state file with the VM when backing it
 up, and keep the original EFI file on its disk. Each new build can have a
 different digest.

@@ -200,6 +200,23 @@ static int write_unattend(FILE *f, const char *vm_name, const char *user, const 
                 "                    <Path>bcdedit /set testsigning on</Path>\n"
                 "                </RunSynchronousCommand>\n", order++);
         }
+        if (template_mode == 2) {
+            fprintf(f,
+                "<RunSynchronousCommand wcm:action=\"add\"><Order>%d</Order>"
+                "<Path>cmd /c mkdir C:\\Windows\\Setup\\Scripts</Path></RunSynchronousCommand>\n"
+                "<RunSynchronousCommand wcm:action=\"add\"><Order>%d</Order>"
+                "<Path>cmd /c for %%d in (D E F G H I J) do @if exist %%d:\\SetupComplete.cmd copy /Y %%d:\\SetupComplete.cmd C:\\Windows\\Setup\\Scripts\\</Path>"
+                "</RunSynchronousCommand>\n", order, order + 1);
+            order += 2;
+            if (custom_smbios) {
+                fprintf(f,
+                    "<RunSynchronousCommand wcm:action=\"add\"><Order>%d</Order>"
+                    "<Path>cmd /d /c for %%d in (D E F G H I J) do @if exist %%d:\\SetupComplete.cmd "
+                    "(copy /Y %%d:\\CustomSmbios.cmd C:\\Windows\\Setup\\Scripts\\ &amp;&amp; "
+                    "copy /Y %%d:\\model.efi C:\\Windows\\Setup\\Scripts\\)</Path>"
+                    "</RunSynchronousCommand>\n", order++);
+            }
+        }
         if (custom_smbios) {
             /* Let Setup perform the reboot before OOBE. SetupComplete must not
                restart Windows, and the agent should only see the final boot. */
@@ -209,15 +226,6 @@ static int write_unattend(FILE *f, const char *vm_name, const char *user, const 
                 "                    <Path>cmd /d /c C:\\Windows\\Setup\\Scripts\\CustomSmbios.cmd &gt; C:\\Windows\\AppSandbox\\smbios.log 2&gt;&amp;1</Path>\n"
                 "                    <WillReboot>OnRequest</WillReboot>\n"
                 "                </RunSynchronousCommand>\n", order++);
-        }
-        if (template_mode == 2) {
-            fprintf(f,
-                "<RunSynchronousCommand wcm:action=\"add\"><Order>%d</Order>"
-                "<Path>cmd /c mkdir C:\\Windows\\Setup\\Scripts</Path></RunSynchronousCommand>\n"
-                "<RunSynchronousCommand wcm:action=\"add\"><Order>%d</Order>"
-                "<Path>cmd /c for %%d in (D E F G H I J) do @if exist %%d:\\SetupComplete.cmd copy /Y %%d:\\SetupComplete.cmd C:\\Windows\\Setup\\Scripts\\</Path>"
-                "</RunSynchronousCommand>\n", order, order + 1);
-            order += 2;
         }
         if (is_arm64) {
             static const char *const keys[] = {
@@ -320,8 +328,8 @@ int asb_provision_unattend_template(FILE *f, const char *vm_name, const char *ar
 
 int asb_provision_unattend_instance(FILE *f, const char *vm_name, const char *user, const char *pass,
                                     const char *arch, int test_mode, int is_arm64, const char *lang,
-                                    const char *input_locale) {
-    return write_unattend(f, vm_name, user, pass, arch, test_mode, is_arm64, lang, input_locale, 2, 0);
+                                    const char *input_locale, int custom_smbios) {
+    return write_unattend(f, vm_name, user, pass, arch, test_mode, is_arm64, lang, input_locale, 2, custom_smbios);
 }
 
 int asb_provision_login_setup(FILE *f) {

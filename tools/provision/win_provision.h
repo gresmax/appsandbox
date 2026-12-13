@@ -26,7 +26,8 @@ int asb_provision_unattend_template(FILE *f, const char *vm_name, const char *ar
                                     int test_mode, int is_arm64);
 int asb_provision_unattend_instance(FILE *f, const char *vm_name, const char *user,
                                     const char *pass, const char *arch, int test_mode,
-                                    int is_arm64, const char *lang, const char *input_locale);
+                                    int is_arm64, const char *lang, const char *input_locale,
+                                    int custom_smbios);
 
 int asb_provision_setup_cmd(FILE *f, int nat_network, int from_media);
 
